@@ -94,6 +94,11 @@ class CloudSettings(context: Context, val profileId: String = AccountStore.activ
         get() = prefs.getBoolean(KEY_HAPTICS, true)
         set(value) = prefs.edit().putBoolean(KEY_HAPTICS, value).apply()
 
+    /** 退出后同一个本机档案可能换手机号登录，自动签到只对主动开启的账号生效。 */
+    var autoCheckin: Boolean
+        get() = prefs.getBoolean("auto_checkin:${baseUrl}:${accountHint}", false)
+        set(value) = prefs.edit().putBoolean("auto_checkin:${baseUrl}:${accountHint}", value).apply()
+
     /** 官方登录页地址（auth-v2 链路，实测能收到短信的就是这一个）。 */
     fun loginPageUrl(): String {
         val root = baseUrl.trimEnd('/').ifBlank { DEFAULT_BASE_URL }
@@ -161,6 +166,29 @@ class CloudSettings(context: Context, val profileId: String = AccountStore.activ
         const val THEME_GREEN = "green"
         const val THEME_PURPLE = "purple"
         const val THEME_AMBER = "amber"
+        const val THEME_ROSE = "rose"
+        const val THEME_CORAL = "coral"
+        const val THEME_CYAN = "cyan"
+        const val THEME_ORANGE = "orange"
+        const val THEME_MINT = "mint"
+        const val THEME_INDIGO = "indigo"
+
+        private const val PREFS_ONBOARDING = "wearbuddy_onboarding"
+        private const val KEY_ONBOARDING_DONE = "onboarding_v1_done"
+
+        /** 本次版本首次打开欢迎与协议引导是否已完成（应用级，仅需确认一次）。 */
+        fun isOnboardingCompleted(context: Context): Boolean =
+            context.applicationContext
+                .getSharedPreferences(PREFS_ONBOARDING, Context.MODE_PRIVATE)
+                .getBoolean(KEY_ONBOARDING_DONE, false)
+
+        fun setOnboardingCompleted(context: Context, completed: Boolean = true) {
+            context.applicationContext
+                .getSharedPreferences(PREFS_ONBOARDING, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_ONBOARDING_DONE, completed)
+                .apply()
+        }
 
         const val LANG_ZH = "zh"
         const val LANG_EN = "en"

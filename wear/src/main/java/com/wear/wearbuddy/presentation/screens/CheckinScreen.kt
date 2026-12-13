@@ -22,7 +22,9 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
+import com.wear.wearbuddy.presentation.BackEdgeButton
 import com.wear.wearbuddy.presentation.EmptyHint
 import com.wear.wearbuddy.presentation.LocalStrings
 import com.wear.wearbuddy.presentation.SectionCard
@@ -39,7 +41,12 @@ fun CheckinScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
     val haptic = rememberClickHaptic()
     val info = state.checkin
 
-    ScreenScaffold(scrollState = listState, modifier = modifier) { padding ->
+    ScreenScaffold(
+        scrollState = listState,
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        edgeButton = { BackEdgeButton(actions::closeOverlay) }
+    ) { padding ->
         TransformingLazyColumn(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -47,7 +54,7 @@ fun CheckinScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
                 start = 14.dp,
                 end = 14.dp,
                 top = 26.dp,
-                bottom = 40.dp
+                bottom = 22.dp
             )
         ) {
             item {
@@ -112,6 +119,15 @@ fun CheckinScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
 
+            if (info != null && state.checkinError != null) {
+                item {
+                    Text(
+                        state.checkinError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
             if (info?.active == true) {
                 item {
                     FilledTonalButton(
@@ -119,7 +135,7 @@ fun CheckinScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
                             haptic()
                             actions.claimCheckin()
                         },
-                        enabled = !state.checkinLoading && info?.todayCheckedIn != true,
+                        enabled = !state.checkinLoading && !info.todayCheckedIn,
                         modifier = Modifier.fillMaxWidth(),
                         transformation = null
                     ) {
@@ -130,11 +146,26 @@ fun CheckinScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
                         )
                         Spacer(Modifier.size(6.dp))
                         Text(
-                            if (info?.todayCheckedIn == true) s.checkinTodayDone else s.checkinClaim,
+                            if (info.todayCheckedIn) s.checkinTodayDone else s.checkinClaim,
                             maxLines = 1
                         )
                     }
                 }
+            }
+            item {
+                val zh = state.language == "zh"
+                SwitchButton(
+                    checked = state.autoCheckin,
+                    onCheckedChange = {
+                        haptic()
+                        actions.setAutoCheckin(it)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(if (zh) "自动签到" else "Auto check-in") },
+                    secondaryLabel = {
+                        Text(if (zh) "打开应用时在后台签到" else "Check in when the app opens")
+                    }
+                )
             }
         }
     }

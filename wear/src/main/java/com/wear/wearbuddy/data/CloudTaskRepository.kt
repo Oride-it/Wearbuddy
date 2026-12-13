@@ -187,6 +187,15 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
         updateTask(id) { it.copy(title = title) }
     }
 
+    suspend fun pinSession(id: String, pinned: Boolean) = withContext(Dispatchers.IO) {
+        client.pinConversation(id, pinned)
+    }
+
+    suspend fun shareSession(id: String, title: String, messages: List<ChatMessage>): String =
+        withContext(Dispatchers.IO) {
+            client.shareConversation(id, title, messages)
+        }
+
     override suspend fun archiveTask(id: String) = withContext(Dispatchers.IO) {
         client.archiveConversation(id)
         forget(id)

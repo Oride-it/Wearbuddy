@@ -40,8 +40,10 @@ import com.wear.wearbuddy.presentation.copyOnLongPress
 import com.wear.wearbuddy.presentation.isHtml
 import com.wear.wearbuddy.presentation.openHtmlPreview
 import com.wear.wearbuddy.data.Artifact
+import com.wear.wearbuddy.presentation.BackEdgeButton
 import com.wear.wearbuddy.presentation.EmptyHint
 import com.wear.wearbuddy.presentation.LocalStrings
+import com.wear.wearbuddy.presentation.MarkdownText
 import com.wear.wearbuddy.presentation.plus
 import com.wear.wearbuddy.presentation.rememberClickHaptic
 import com.wear.wearbuddy.vm.AppViewModel
@@ -65,7 +67,12 @@ fun ArtifactsScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
         }
     }
 
-    ScreenScaffold(scrollState = listState, modifier = modifier) { padding ->
+    ScreenScaffold(
+        scrollState = listState,
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        edgeButton = { BackEdgeButton(actions::closeOverlay) }
+    ) { padding ->
         TransformingLazyColumn(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -73,7 +80,7 @@ fun ArtifactsScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
                 start = 14.dp,
                 end = 14.dp,
                 top = 26.dp,
-                bottom = 40.dp
+                bottom = 8.dp
             )
         ) {
             item {
@@ -140,9 +147,9 @@ internal fun ArtifactRow(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) openArtifact()
-        else android.widget.Toast.makeText(context,
+        else actions.showToast(
             if (com.wear.wearbuddy.data.CloudSettings(context).language == "zh") "需要存储权限才能保存到公共 Download 文件夹" else
-                "Storage permission is needed to save to Download", android.widget.Toast.LENGTH_LONG).show()
+                "Storage permission is needed to save to Download")
     }
     Card(
         onClick = {
@@ -193,7 +200,15 @@ internal fun ArtifactRow(
         }
         if (expanded && preview?.text != null) {
             Spacer(Modifier.size(6.dp))
-            Text(preview.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.copyOnLongPress(preview.text))
+            if (file.name.endsWith(".md", ignoreCase = true)) {
+                MarkdownText(
+                    markdown = preview.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.copyOnLongPress(preview.text)
+                )
+            } else {
+                Text(preview.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.copyOnLongPress(preview.text))
+            }
         }
         if (expanded && preview?.localPath != null && preview.text == null) {
             ArtifactImage(preview.localPath, file.name)

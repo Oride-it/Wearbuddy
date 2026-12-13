@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,8 +30,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
-import androidx.wear.compose.material3.FilledTonalIconButton
-import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
@@ -74,7 +74,7 @@ import com.wear.wearbuddy.vm.AppViewModel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 
-private val ChatControlsBottomInset = 22.dp
+private val ChatControlsBottomInset = 28.dp
 private val ChatTopInset = 26.dp
 private val ChatBottomInset = ChatControlsBottomInset + 58.dp
 private const val LATEST_MESSAGE = "latest-message"
@@ -122,7 +122,8 @@ private fun TaskConversation(
         (if (loadingEmptyHistory || waitingForFirstMessage) 1 else state.history.size) +
         (if (showPendingReply) 1 else 0)
     val latestKey = if (ask == null) LATEST_MESSAGE else ASK_CARD
-    val reserve = with(LocalDensity.current) { (ChatTopInset + ChatBottomInset).roundToPx() }
+    // 列表坐标从顶部内边距后开始，末尾标记需停在悬浮按钮上方。
+    val reserve = with(LocalDensity.current) { (ChatTopInset + ChatBottomInset + 4.dp).roundToPx() }
     val tolerance = with(LocalDensity.current) { 18.dp.roundToPx() }
     val atLatest by remember(listState, latestKey, reserve, tolerance) {
         derivedStateOf {
@@ -180,7 +181,18 @@ private fun TaskConversation(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().nestedScroll(scrollTracker)
+            modifier = Modifier.fillMaxSize().drawWithCache {
+                // Let the scrolling content recede smoothly behind the floating controls.
+                val fade = Brush.verticalGradient(
+                    0f to Color.Transparent, .52f to Color.Black.copy(alpha = .69f),
+                    1f to Color.Black.copy(alpha = .88f),
+                    startY = size.height - ChatBottomInset.toPx(), endY = size.height
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(fade)
+                }
+            }.nestedScroll(scrollTracker)
                 .onPreRotaryScrollEvent {
                     rotaryScrolling = true
                     followLatest = false
@@ -188,7 +200,7 @@ private fun TaskConversation(
                 }
                 .rotaryScrollable(RotaryScrollableDefaults.behavior(listState), rotaryFocus),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            // 给首尾消息留出空间；滚动时列表仍然铺满屏幕。
+            // 让消息从悬浮按钮下方滚过，末尾的操作项仍可滑到按钮上方。
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
@@ -279,7 +291,7 @@ private fun TaskConversation(
                 }
             } else {
                 itemsIndexed(state.history, key = { index, _ -> "message:$index" }) { _, message ->
-                    MessageBubble(message)
+                    MessageBubble(message, readImage = { actions.readChatImage(it, task.id) })
                 }
                 // 追问等待云端回复
                 if (showPendingReply) {
@@ -310,7 +322,8 @@ private fun TaskConversation(
                     AskCard(ask, state.busy) { picks -> actions.answerAsk(ask, picks) }
                 }
             }
-            item(key = LATEST_MESSAGE) { Spacer(Modifier.height(1.dp)) }
+            // 跳到最新消息时，让后续操作留在屏幕下方，避免与悬浮按钮重叠。
+            item(key = LATEST_MESSAGE) { Spacer(Modifier.height(ChatBottomInset)) }
 
             // 停止 / 重试
             item(key = "actions") {
@@ -402,17 +415,12 @@ private fun TaskConversation(
             }
             item(key = "bottom") { Spacer(Modifier.height(1.dp)) }
         }
-        if (hasConversation && !atLatest) {
-            FilledTonalIconButton(onClick = {
+        InputBar(
+            onJumpToLatest = {
                 followLatest = true
                 scope.launch { scrollToLatest() }
-            }, modifier = Modifier.align(Alignment.BottomEnd)
-                .padding(end = 15.dp, bottom = ChatControlsBottomInset + 54.dp)
-                .size(32.dp)) {
-                Icon(Icons.Rounded.ArrowDownward, contentDescription = s.jumpToLatest, modifier = Modifier.size(18.dp))
-            }
-        }
-        InputBar(
+            },
+            atLatest = atLatest || !hasConversation,
             onModelClick = actions::openModelPicker,
             onOpenInput = { actions.openCompose(task.id) },
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = ChatControlsBottomInset),

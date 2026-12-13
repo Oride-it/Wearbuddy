@@ -20,7 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
@@ -56,6 +61,17 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val appIcon = remember(context) {
         context.packageManager.getApplicationIcon(context.packageName).toBitmap(160, 160).asImageBitmap()
     }
+    var activeAgreement by rememberSaveable { mutableStateOf<AgreementKind?>(null) }
+
+    activeAgreement?.let { kind ->
+        AgreementDetailScreen(
+            kind = kind,
+            onBack = { activeAgreement = null },
+            modifier = modifier
+        )
+        return
+    }
+
     val listState = rememberTransformingLazyColumnState()
     val uriHandler = LocalUriHandler.current
     val copy = rememberCopyText()
@@ -79,22 +95,38 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = padding + PaddingValues(start = 12.dp, end = 12.dp, top = 26.dp)
         ) {
+            item(key = "about-header") {
+                ListHeader(modifier = Modifier.fillMaxWidth(), transformation = null) {
+                    Text(s.aboutHeader)
+                }
+            }
             item(key = "app") {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Image(
                         bitmap = appIcon,
                         contentDescription = null,
-                        modifier = Modifier.size(64.dp).clip(CircleShape)
+                        modifier = Modifier.size(48.dp).clip(CircleShape)
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Text(s.appName, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                    Text(BuildConfig.VERSION_NAME, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Normal)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        s.appName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        fontWeight = FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(
                         Build.MODEL,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                         fontWeight = FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -106,10 +138,9 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(horizontal = 13.dp, vertical = 12.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     Text(s.appIntroTitle, style = MaterialTheme.typography.labelMedium, color = Color.White)
                     Spacer(Modifier.height(6.dp))
@@ -137,7 +168,9 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             item(key = "developers-header") {
-                ListHeader { Text(s.developerList) }
+                ListHeader(modifier = Modifier.fillMaxWidth(), transformation = null) {
+                    Text(s.developerList)
+                }
             }
             item(key = "developer-oride") {
                 Row(
@@ -160,6 +193,14 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         Text(s.developerRole, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+            item(key = "agreements-header") {
+                ListHeader(modifier = Modifier.fillMaxWidth(), transformation = null) {
+                    Text(s.agreementsHeader)
+                }
+            }
+            item(key = "agreements-capsules") {
+                AgreementsSection(onOpenAgreement = { activeAgreement = it })
             }
         }
     }

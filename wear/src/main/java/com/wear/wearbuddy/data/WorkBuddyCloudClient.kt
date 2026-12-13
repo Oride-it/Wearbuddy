@@ -29,10 +29,10 @@ import java.util.concurrent.atomic.AtomicInteger
 class WorkBuddyCloudClient(private val settings: CloudSettings) {
 
     /** 刚上传文件的原始字节，供随后的 prompt 内联图片用（只留最近几个）。 */
-    private val uploadCache = object : LinkedHashMap<String, ByteArray>(4, 0.75f, true) {
+    private val uploadCache = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, ByteArray>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
             size > MAX_CACHED_UPLOADS
-    }
+    })
 
     data class Session(
         val conversationId: String,
@@ -191,6 +191,64 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
         )
     }
 
+    /** 官方会话置顶 / 取消置顶接口（服务端不支持时忽略，配合手表本机置顶状态生效）。 */
+    fun pinConversation(id: String, pinned: Boolean) {
+        val action = if (pinned) "pin" else "unpin"
+        runCatching {
+            callEnvelope("POST", "/console/as/conversations/${enc(id)}/$action", JSONObject().put("id", id))
+        }
+    }
+
+    /**
+     * 分享会话：优先走官方会话分享 / 传播分享接口换取分享链接；
+     * 若当前环境未返回独立分享短链，则整理会话标题与摘要文本用于系统分享和复制。
+     */
+    fun shareConversation(id: String, title: String, cachedMessages: List<ChatMessage> = emptyList()): String {
+        val directShare = runCatching {
+            callEnvelope(
+                "POST",
+                "/console/as/conversations/${enc(id)}/share",
+                JSONObject().put("id", id).put("conversationId", id)
+            )
+        }.getOrNull()
+        extractShareUrl(directShare)?.let { return "$title\n$it" }
+
+        val preparedShare = runCatching {
+            callEnvelope(
+                "POST",
+                "/clientcap/v1/shares/prepare",
+                JSONObject()
+                    .put("business", "conversation")
+                    .put("params", JSONObject().put("conversationId", id).put("title", title.take(60)))
+            )
+        }.getOrNull()
+        extractShareUrl(preparedShare)?.let { return "$title\n$it" }
+
+        val history = cachedMessages.ifEmpty {
+            runCatching { loadHistory(id) }.getOrDefault(emptyList())
+        }
+        val body = history
+            .filter { it.role == ChatRole.USER || it.role == ChatRole.ASSISTANT }
+            .takeLast(6)
+            .joinToString("\n\n") { msg ->
+                val speaker = if (msg.role == ChatRole.USER) "问" else "答"
+                "$speaker：${msg.text.trim().take(300)}"
+            }
+        return if (body.isNotBlank()) "【$title】\n\n$body" else "$title\n${base()}/app"
+    }
+
+    private fun extractShareUrl(data: JSONObject?): String? {
+        if (data == null) return null
+        sequenceOf("shareUrl", "share_url", "url", "link").forEach { key ->
+            val raw = data.optString(key).trim()
+            if (raw.startsWith("https://") || raw.startsWith("http://")) return raw
+        }
+        val code = sequenceOf("shareCode", "share_code", "code")
+            .map { data.optString(it).trim() }
+            .firstOrNull { it.isNotBlank() && it != "null" }
+        return code?.let { "${base()}/app/share/detail?shareCode=${enc(it)}" }
+    }
+
     /** 已授权 Agent（对应 Web 端专家列表的 granted 接口）。 */
     fun listAgents(): List<RemoteAgent> {
         val data = callEnvelope(
@@ -316,7 +374,7 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
             val sandboxPath = bytes?.let {
                 runCatching { uploadToSandbox(loaded, a.name, it) }.getOrNull()
             }
-            val block = if (sandboxPath != null && bytes != null) {
+            val block = if (sandboxPath != null) {
                 sandboxPaths += a.name to sandboxPath
                 resourceLinkBlock(a, bytes.size, sandboxPath, model)
             } else {
@@ -352,7 +410,7 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
             .put("mcpServers", JSONArray())
             .put("prompt", blocks)
             .put("_meta", JSONObject().put("codebuddy.ai", meta))
-        link.beginTurn(text)
+        link.beginTurn(text, attachments)
         link.rpc(ACP_PROMPT, params, PROMPT_READ_TIMEOUT)
     }
 
@@ -442,7 +500,7 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
     }
 
     private fun inlineBytes(artifact: Artifact): ByteArray? =
-        uploadCache[artifact.uri] ?: runCatching { downloadArtifact(artifact) }.getOrNull()
+        runCatching { downloadArtifact(artifact) }.getOrNull()
 
     /** 设定本会话实际使用的大模型（只对同一条连接上跑的 agent 生效）。 */
     fun setModel(session: Session, modelId: String) {
@@ -693,6 +751,10 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
         java.util.UUID.randomUUID().toString().replace("-", "").take(7)
 
     fun downloadArtifact(artifact: Artifact, conversationId: String? = null): ByteArray {
+        uploadCache[artifact.uri]?.let { return it }
+        if (artifact.uri.startsWith("data:image/") && ";base64," in artifact.uri) {
+            return Base64.getDecoder().decode(artifact.uri.substringAfter(";base64,"))
+        }
         val path = ArtifactKeys.sandboxPath(artifact.uri)
         if (path != null) {
             require(!conversationId.isNullOrBlank()) { "读取沙箱产物需要所属会话" }
@@ -895,8 +957,8 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
 
         internal fun snapshot(): AcpSnapshot = events.snapshot()
 
-        internal fun beginTurn(text: String) {
-            events.beginTurn(text)
+        internal fun beginTurn(text: String, attachments: List<Artifact>) {
+            events.beginTurn(text, attachments)
             publish()
         }
 

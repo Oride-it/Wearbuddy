@@ -46,6 +46,7 @@ import com.wear.wearbuddy.data.CloudDestination
 import com.wear.wearbuddy.data.CloudEntry
 import com.wear.wearbuddy.data.CloudSettings
 import com.wear.wearbuddy.data.CloudTool
+import com.wear.wearbuddy.presentation.BackEdgeButton
 import com.wear.wearbuddy.presentation.EmptyHint
 import com.wear.wearbuddy.presentation.LocalStrings
 import com.wear.wearbuddy.presentation.plus
@@ -106,7 +107,7 @@ private val menu = listOf(
 internal fun CloudToolsScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
     val s = LocalStrings.current
     val english = s === stringsOf(CloudSettings.LANG_EN)
-    CloudList(s.cloudTools, modifier) {
+    CloudList(s.cloudTools, modifier, onBack = actions::closeOverlay) {
         items(menu, key = { it.name }) { tool ->
             FilledTonalButton(onClick = { actions.openCloudTool(tool) }, modifier = Modifier.fillMaxWidth()) {
                 Text(tool.title(english))
@@ -190,7 +191,26 @@ internal fun CloudToolScreen(
         }
     }
 
-    CloudList(selected?.title ?: tool.title(english), modifier) {
+    fun execute(command: CloudCommand) {
+        if (busy) return
+        busy = true
+        actionMessage = null
+        scope.launch {
+            try {
+                actions.runCloudAction(tool, selected, command)
+                if (selected != null) actions.closeOverlay()
+                else actionMessage = if (english) "Done" else "操作完成"
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                actionMessage = if (english) "The action failed" else "操作失败"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    CloudList(selected?.title ?: tool.title(english), modifier, onBack = actions::closeOverlay) {
         if (selected == null) {
             if (tool == CloudTool.PluginMarket || tool == CloudTool.Documents) item {
                 Button(onClick = textInput, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth()) {
@@ -208,7 +228,7 @@ internal fun CloudToolScreen(
             }
             if (tool == CloudTool.Messages && entries.any { CloudCommand.MarkRead in it.commands }) item {
                 FilledTonalButton(
-                    onClick = { pending = CloudCommand.MarkAllRead },
+                    onClick = { execute(CloudCommand.MarkAllRead) },
                     enabled = !loading && !busy, modifier = Modifier.fillMaxWidth()
                 ) { Text(CloudCommand.MarkAllRead.label(english)) }
             }
@@ -237,7 +257,13 @@ internal fun CloudToolScreen(
             }
             items(selected.commands, key = { it.name }) { command ->
                 FilledTonalButton(
-                    onClick = { pending = command },
+                    onClick = {
+                        when (command) {
+                            CloudCommand.MarkRead, CloudCommand.SwitchBuddy,
+                            CloudCommand.Enable, CloudCommand.Disable -> execute(command)
+                            else -> pending = command
+                        }
+                    },
                     enabled = !loading && !busy && loadError == null, modifier = Modifier.fillMaxWidth()
                 ) { Text(command.label(english)) }
             }
@@ -289,22 +315,7 @@ internal fun CloudToolScreen(
             confirmButton = {
                 AlertDialogDefaults.ConfirmButton(onClick = {
                     pending = null
-                    if (busy) return@ConfirmButton
-                    busy = true
-                    actionMessage = null
-                    scope.launch {
-                        try {
-                            actions.runCloudAction(tool, selected, command)
-                            if (selected != null) actions.closeOverlay()
-                            else actionMessage = if (english) "Done" else "操作完成"
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (_: Exception) {
-                            actionMessage = if (english) "The action failed" else "操作失败"
-                        } finally {
-                            busy = false
-                        }
-                    }
+                    execute(command)
                 })
             }
         )
@@ -315,14 +326,20 @@ internal fun CloudToolScreen(
 internal fun CloudList(
     title: String,
     modifier: Modifier,
+    onBack: () -> Unit = {},
     content: TransformingLazyColumnScope.() -> Unit
 ) {
     val listState = rememberTransformingLazyColumnState()
-    ScreenScaffold(scrollState = listState, modifier = modifier) { padding ->
+    ScreenScaffold(
+        scrollState = listState,
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        edgeButton = { BackEdgeButton(onBack) }
+    ) { padding ->
         TransformingLazyColumn(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = padding + PaddingValues(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 40.dp)
+            contentPadding = padding + PaddingValues(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 8.dp)
         ) {
             item { ListHeader { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) } }
             content()

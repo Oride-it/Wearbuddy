@@ -9,30 +9,27 @@ import androidx.wear.compose.material3.MaterialTheme
 import com.wear.wearbuddy.data.CloudSettings
 
 /**
- * Wearbuddy 主题：Material 3 Expressive，默认标准蓝。
+ * Wearbuddy 主题：Material 3 Expressive，默认 M3e 蓝，提供 10 款腕上深色主题。
  *
- * Wear Compose Material3 的 ColorScheme 与通用 M3 不是同一个类（多出 primaryDim /
- * surfaceContainer 等角色），这里为四个主题色各自构造完整方案。
  * 字体大小设置通过缩放 Density.fontScale 实现（系统原生语义，作用于所有 sp 文本）。
  */
 
-/** 标准蓝：以 Material 蓝色调色板（Google Blue 种子）构造的深色方案。 */
-private val BlueColorScheme = ColorScheme(
-    primary = ColorBluePrimary,
-    primaryDim = ColorBluePrimaryDim,
-    onPrimary = ColorBlueOnPrimary,
-    primaryContainer = ColorBluePrimaryContainer,
-    onPrimaryContainer = ColorBlueOnPrimaryContainer,
-    secondary = ColorBlueSecondary,
-    secondaryDim = ColorBlueSecondaryDim,
-    secondaryContainer = ColorBlueSecondaryContainer,
-    onSecondary = ColorBlueOnSecondary,
-    onSecondaryContainer = ColorBlueOnSecondaryContainer,
-    tertiary = ColorBlueTertiary,
-    tertiaryDim = ColorBlueTertiaryDim,
-    tertiaryContainer = ColorBlueTertiaryContainer,
-    onTertiary = ColorBlueOnTertiary,
-    onTertiaryContainer = ColorBlueOnTertiaryContainer,
+private fun AccentPalette.toColorScheme(): ColorScheme = ColorScheme(
+    primary = primary,
+    primaryDim = primaryDim,
+    onPrimary = onPrimary,
+    primaryContainer = primaryContainer,
+    onPrimaryContainer = onPrimaryContainer,
+    secondary = secondary,
+    secondaryDim = secondaryDim,
+    secondaryContainer = secondaryContainer,
+    onSecondary = onSecondary,
+    onSecondaryContainer = onSecondaryContainer,
+    tertiary = tertiary,
+    tertiaryDim = tertiaryDim,
+    tertiaryContainer = tertiaryContainer,
+    onTertiary = onTertiary,
+    onTertiaryContainer = onTertiaryContainer,
     surfaceContainerLow = ColorSurfaceLow,
     surfaceContainer = ColorSurface,
     surfaceContainerHigh = ColorSurfaceHigh,
@@ -49,66 +46,13 @@ private val BlueColorScheme = ColorScheme(
     onErrorContainer = ColorOnErrorContainer
 )
 
-private val GreenColorScheme = BlueColorScheme.copy(
-    primary = ColorGreenPrimary,
-    primaryDim = ColorGreenPrimaryDim,
-    onPrimary = ColorGreenOnPrimary,
-    primaryContainer = ColorGreenPrimaryContainer,
-    onPrimaryContainer = ColorGreenOnPrimaryContainer,
-    secondary = ColorGreenSecondary,
-    secondaryDim = ColorGreenSecondaryDim,
-    secondaryContainer = ColorGreenSecondaryContainer,
-    onSecondary = ColorGreenOnSecondary,
-    onSecondaryContainer = ColorGreenOnSecondaryContainer,
-    tertiary = ColorGreenTertiary,
-    tertiaryDim = ColorGreenTertiaryDim,
-    tertiaryContainer = ColorGreenTertiaryContainer,
-    onTertiary = ColorGreenOnTertiary,
-    onTertiaryContainer = ColorGreenOnTertiaryContainer
-)
+private val ColorSchemes: Map<String, ColorScheme> =
+    AccentPalettes.mapValues { (_, palette) -> palette.toColorScheme() }
 
-private val PurpleColorScheme = BlueColorScheme.copy(
-    primary = ColorPurplePrimary,
-    primaryDim = ColorPurplePrimaryDim,
-    onPrimary = ColorPurpleOnPrimary,
-    primaryContainer = ColorPurplePrimaryContainer,
-    onPrimaryContainer = ColorPurpleOnPrimaryContainer,
-    secondary = ColorPurpleSecondary,
-    secondaryDim = ColorPurpleSecondaryDim,
-    secondaryContainer = ColorPurpleSecondaryContainer,
-    onSecondary = ColorPurpleOnSecondary,
-    onSecondaryContainer = ColorPurpleOnSecondaryContainer,
-    tertiary = ColorPurpleTertiary,
-    tertiaryDim = ColorPurpleTertiaryDim,
-    tertiaryContainer = ColorPurpleTertiaryContainer,
-    onTertiary = ColorPurpleOnTertiary,
-    onTertiaryContainer = ColorPurpleOnTertiaryContainer
-)
+val AllThemeIds: List<String> = AccentPalettes.keys.toList()
 
-private val AmberColorScheme = BlueColorScheme.copy(
-    primary = ColorAmberPrimary,
-    primaryDim = ColorAmberPrimaryDim,
-    onPrimary = ColorAmberOnPrimary,
-    primaryContainer = ColorAmberPrimaryContainer,
-    onPrimaryContainer = ColorAmberOnPrimaryContainer,
-    secondary = ColorAmberSecondary,
-    secondaryDim = ColorAmberSecondaryDim,
-    secondaryContainer = ColorAmberSecondaryContainer,
-    onSecondary = ColorAmberOnSecondary,
-    onSecondaryContainer = ColorAmberOnSecondaryContainer,
-    tertiary = ColorAmberTertiary,
-    tertiaryDim = ColorAmberTertiaryDim,
-    tertiaryContainer = ColorAmberTertiaryContainer,
-    onTertiary = ColorAmberOnTertiary,
-    onTertiaryContainer = ColorAmberOnTertiaryContainer
-)
-
-fun colorSchemeOf(themeColor: String): ColorScheme = when (themeColor) {
-    CloudSettings.THEME_GREEN -> GreenColorScheme
-    CloudSettings.THEME_PURPLE -> PurpleColorScheme
-    CloudSettings.THEME_AMBER -> AmberColorScheme
-    else -> BlueColorScheme
-}
+fun colorSchemeOf(themeColor: String): ColorScheme =
+    ColorSchemes[themeColor] ?: ColorSchemes.getValue(CloudSettings.THEME_BLUE)
 
 fun fontScaleOf(fontScale: String): Float = when (fontScale) {
     CloudSettings.FONT_SMALL -> 0.85f

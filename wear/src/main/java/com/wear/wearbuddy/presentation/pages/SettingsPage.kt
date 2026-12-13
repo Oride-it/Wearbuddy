@@ -18,7 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.wear.compose.material3.RadioButton
 import androidx.wear.compose.material3.SwitchButton
+import com.wear.wearbuddy.presentation.theme.AllThemeIds
 import com.wear.wearbuddy.presentation.theme.colorSchemeOf
+import com.wear.wearbuddy.presentation.themeLabel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Folder
@@ -27,7 +29,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,7 +59,9 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.AlertDialog
-import androidx.wear.compose.material3.AlertDialogDefaults
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
@@ -72,6 +77,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import com.wear.wearbuddy.data.CloudSettings
+import com.wear.wearbuddy.presentation.BackEdgeButton
 import com.wear.wearbuddy.presentation.LocalStrings
 import com.wear.wearbuddy.presentation.SectionCard
 import com.wear.wearbuddy.presentation.SettingRow
@@ -83,7 +89,7 @@ import com.wear.wearbuddy.vm.AppViewModel
 import com.wear.wearbuddy.vm.UiState
 import androidx.compose.runtime.collectAsState
 
-/** 第 3 页：我的（设置）。登录、资料、版本、积分、偏好设置、关于。 */
+/** 我的（设置）。登录、资料、版本、积分、偏好设置、关于。 */
 @Composable
 fun SettingsPage(
     actions: AppViewModel,
@@ -91,14 +97,28 @@ fun SettingsPage(
     onCheckUpdate: () -> Unit = {}
 ) {
     val state by actions.ui.collectAsState()
-    LaunchedEffect(state.loggedIn) { if (state.loggedIn) actions.loadCheckinIfNeeded() }
-    SettingsContent(state, actions, modifier, onCheckUpdate)
+    key(state.phone) {
+        LaunchedEffect(state.loggedIn) { if (state.loggedIn) actions.loadCheckinIfNeeded() }
+        SettingsContent(state, actions, modifier, onCheckUpdate)
+    }
 }
 
 @Composable
 internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Modifier = Modifier, onCheckUpdate: () -> Unit = {}) {
     val s = LocalStrings.current
     val listState = rememberTransformingLazyColumnState()
+    val transformation = rememberTransformationSpec()
+    @Composable
+    fun TransformingLazyColumnItemScope.Preference(
+        label: String, onClick: () -> Unit, icon: androidx.compose.ui.graphics.vector.ImageVector,
+        value: String? = null
+    ) {
+        SettingRow(
+            label = label, onClick = onClick, icon = icon, value = value,
+            modifier = Modifier.transformedHeight(this, transformation),
+            transformation = SurfaceTransformation(transformation)
+        )
+    }
     val haptic = rememberClickHaptic()
     val context = LocalContext.current
     val notifications = remember(context) { TaskNotifications(context) }
@@ -114,10 +134,8 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
         ) {
             item {
                 ListHeader(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        ,
-                    transformation = null
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation)
                 ) {
                     Text(s.tabSettings)
                 }
@@ -127,10 +145,8 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
             if (!state.loggedIn) {
                 item {
                     LoginCard(
-                        transformation = null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            ,
+                        transformation = SurfaceTransformation(transformation),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
                         onClick = {
                             haptic()
                             actions.openLogin()
@@ -143,41 +159,39 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
                     ProfileCard(
                         onClick = actions::openAccounts,
                         state = state,
-                        transformation = null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            
+                        transformation = SurfaceTransformation(transformation),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation)
                     )
                 }
-            item { SettingRow(if (state.language == "zh") "账号管理" else "Accounts", { actions.openAccounts() }, icon = Icons.Rounded.Person) }
+                item { Preference(if (state.language == "zh") "账号管理" else "Accounts", { actions.openAccounts() }, icon = Icons.Rounded.Person) }
                 // 版本（套餐）框
                 item {
                     PlanCard(
                         onClick = actions::openAccounts,
                         state = state,
-                        transformation = null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            
+                        transformation = SurfaceTransformation(transformation),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation)
                     )
                 }
                 // 积分框
                 item {
                     PointsCard(
                         state = state,
-                        transformation = null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            
+                        transformation = SurfaceTransformation(transformation),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation)
                     )
                 }
+                item { Preference(s.checkinTitle, { actions.openCheckin() }, icon = Icons.Rounded.EventAvailable,
+                    value = state.checkin?.takeIf { it.active }?.let { info ->
+                        if (info.todayCheckedIn) s.checkinTodayDone else s.checkinTodayTodo
+                    }) }
                 // 每个偏好是独立圆弧行，避免一个大容器包住全部设置。
-                item { SettingRow(s.theme, { dialog = "theme" }, icon = Icons.Rounded.Palette, value = themeName(state.themeColor)) }
-                item { SettingRow(s.language, { dialog = "language" }, icon = Icons.Rounded.Language,
+                item { Preference(s.theme, { dialog = "theme" }, icon = Icons.Rounded.Palette, value = themeName(state.themeColor)) }
+                item { Preference(s.language, { dialog = "language" }, icon = Icons.Rounded.Language,
                     value = if (state.language == CloudSettings.LANG_EN) s.langEn else s.langZh) }
-                item { SettingRow(s.fontSize, { dialog = "font" }, icon = Icons.Rounded.FontDownload, value = fontName(state.fontScale)) }
+                item { Preference(s.fontSize, { dialog = "font" }, icon = Icons.Rounded.FontDownload, value = fontName(state.fontScale)) }
                 item {
-                    SettingRow(s.taskCompleteNotifications, {
+                    Preference(s.taskCompleteNotifications, {
                         notifications.createChannel(state.language)
                         if (notifications.shouldRequestPermission()) {
                             notifications.markRequested()
@@ -189,7 +203,8 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
                     SwitchButton(
                         checked = state.ttsEnabled,
                         onCheckedChange = actions::setTtsEnabled,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                        transformation = SurfaceTransformation(transformation),
                         icon = { Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         label = { Text(s.ttsSetting) }
                     )
@@ -198,23 +213,21 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
                     SwitchButton(
                         checked = state.hapticsEnabled,
                         onCheckedChange = actions::setHapticsEnabled,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                        transformation = SurfaceTransformation(transformation),
                         icon = { Icon(Icons.Rounded.Vibration, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         label = { Text(s.hapticsSetting) }
                     )
                 }
-                item { SettingRow(s.artifactsTitle, { actions.openArtifacts() }, icon = Icons.Rounded.Folder) }
-                item { SettingRow(s.sessionsTitle, { actions.openSessions() }, icon = Icons.Rounded.History) }
-                item { SettingRow(s.agentsTitle, { actions.openAgents() }, icon = Icons.Rounded.SmartToy) }
-                item { SettingRow(s.checkinTitle, { actions.openCheckin() }, icon = Icons.Rounded.EventAvailable,
-                    value = state.checkin?.takeIf { it.active }?.let { info ->
-                        if (info.todayCheckedIn) s.checkinTodayDone else s.checkinTodayTodo
-                    }) }
-                item { SettingRow(s.storageSetting, { actions.openStorage() }, icon = Icons.Rounded.Storage) }
+                item { Preference(s.artifactsTitle, { actions.openArtifacts() }, icon = Icons.Rounded.Folder) }
+                item { Preference(s.sessionsTitle, { actions.openSessions() }, icon = Icons.Rounded.History) }
+                item { Preference(s.agentsTitle, { actions.openAgents() }, icon = Icons.Rounded.SmartToy) }
+                item { Preference(s.storageSetting, { actions.openStorage() }, icon = Icons.Rounded.Storage) }
                 item {
                     Button(
                         onClick = actions::openCloudTools,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                        transformation = SurfaceTransformation(transformation),
                         colors = androidx.wear.compose.material3.ButtonDefaults.filledTonalButtonColors(),
                         icon = { Icon(Icons.Rounded.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         label = { Text(s.cloudTools) }
@@ -224,22 +237,21 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
                     PlaceholderCard(
                         title = s.memoryBank,
                         icon = Icons.Rounded.Memory,
-                        transformation = null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            ,
-                        onClick = { dialog = "unsupported" }
+                        transformation = SurfaceTransformation(transformation),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                        onClick = { actions.showToast(s.notSupported) }
                     )
                 }
-                item { SettingRow(s.growthPlan, actions::openGrowthPlan, icon = Icons.Rounded.School) }
+                item { Preference(s.growthPlan, actions::openGrowthPlan, icon = Icons.Rounded.School) }
 
             }
-            item { SettingRow(if (state.language == "zh") "检测更新" else "Check for updates", onCheckUpdate, icon = Icons.Rounded.SystemUpdate) }
+            item { Preference(if (state.language == "zh") "检测更新" else "Check for updates", onCheckUpdate, icon = Icons.Rounded.SystemUpdate) }
             // 留出间隔，文字在圆弧按钮内上下居中；未登录也可查看关于。
             item {
                 FilledTonalButton(
                     onClick = { haptic(); actions.openAbout() },
-                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                    modifier = Modifier.fillMaxWidth().height(52.dp).transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation)
                 ) {
                     Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.size(6.dp))
@@ -254,19 +266,15 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
                             haptic()
                             actions.logout()
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            ,
-                        transformation = null
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                        transformation = SurfaceTransformation(transformation)
                     ) {
                         Icon(
-                            Icons.Rounded.Logout,
-                            contentDescription = null,
-                            modifier = Modifier.size(ButtonDefaultsIconSize),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            Icons.AutoMirrored.Rounded.Logout, contentDescription = null,
+                            modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error
                         )
                         Spacer(Modifier.size(6.dp))
-                        Text(s.logout, maxLines = 1)
+                        Text(s.logout, color = MaterialTheme.colorScheme.error, maxLines = 1)
                     }
                 }
             }
@@ -277,12 +285,7 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
     when (dialog) {
         "theme" -> OptionDialog(
             title = s.theme,
-            options = listOf(
-                s.themeBlue to CloudSettings.THEME_BLUE,
-                s.themeGreen to CloudSettings.THEME_GREEN,
-                s.themePurple to CloudSettings.THEME_PURPLE,
-                s.themeAmber to CloudSettings.THEME_AMBER
-            ),
+            options = AllThemeIds.map { s.themeLabel(it) to it },
             current = state.themeColor,
             showColors = true,
             onPick = {
@@ -318,29 +321,12 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
             onDismiss = { dialog = null }
         )
 
-        "unsupported" -> AlertDialog(
-            visible = true,
-            onDismissRequest = { dialog = null },
-            confirmButton = {
-                AlertDialogDefaults.ConfirmButton(onClick = { dialog = null })
-            },
-            title = { Text(s.notSupported) }
-        )
     }
 }
 
-private val ButtonDefaultsIconSize = 20.dp
 
 @Composable
-private fun themeName(color: String): String {
-    val s = LocalStrings.current
-    return when (color) {
-        CloudSettings.THEME_GREEN -> s.themeGreen
-        CloudSettings.THEME_PURPLE -> s.themePurple
-        CloudSettings.THEME_AMBER -> s.themeAmber
-        else -> s.themeBlue
-    }
-}
+private fun themeName(color: String): String = LocalStrings.current.themeLabel(color)
 
 @Composable
 private fun fontName(scale: String): String {
@@ -564,6 +550,7 @@ private fun OptionDialog(
         visible = true,
         onDismissRequest = onDismiss,
         title = { Text(title, textAlign = TextAlign.Center) },
+        edgeButton = { BackEdgeButton(onDismiss) },
         content = {
             items(options, key = { it.second }) { (label, value) ->
                 RadioButton(

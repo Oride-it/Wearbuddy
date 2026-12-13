@@ -13,9 +13,12 @@ class AccountIsolationTest {
         val store = AccountStore(context)
         val first = store.create()
         val second = store.create()
+        val expired = store.create()
         try {
             first.cookies.absorb(mapOf("Set-Cookie" to listOf("session=account-A; Path=/")), "https://www.workbuddy.cn/")
             first.saveSession("13800000001", "First")
+            first.autoCheckin = true
+            assertTrue(CloudSettings(context, first.profileId).autoCheckin)
             first.stoppedSessions = setOf("stopped-task")
             assertEquals(setOf("stopped-task"), CloudSettings(context, first.profileId).stoppedSessions)
             assertTrue(second.stoppedSessions.isEmpty())
@@ -26,6 +29,7 @@ class AccountIsolationTest {
             assertEquals(first.profileId, CloudSettings(context).profileId)
             second.cookies.absorb(mapOf("Set-Cookie" to listOf("session=account-B; Path=/")), "https://www.workbuddy.cn/")
             second.saveSession("13800000002", "Second")
+            assertFalse(second.autoCheckin)
             store.activate(second)
             assertEquals("session=account-B", CloudSettings(context).cookies.header("https://www.workbuddy.cn/console/accounts"))
             // A late response for A must never mutate B's jar.
@@ -33,13 +37,23 @@ class AccountIsolationTest {
             assertEquals("session=account-B", CloudSettings(context).cookies.header("https://www.workbuddy.cn/console/accounts"))
             store.activate(first)
             assertEquals("session=renewed-A", CloudSettings(context).cookies.header("https://www.workbuddy.cn/console/accounts"))
-            first.signOut()
-            store.activate(second)
+            expired.saveSession("10000000000", "Expired")
+            store.activate(expired)
+            store.activate(first)
+            val next = store.signOutCurrent(first)
+            assertEquals(second.profileId, next.profileId)
+            assertEquals(second.profileId, AccountStore.activeId(context))
+            assertFalse(first.isLoggedIn)
+            assertFalse(next.autoCheckin)
             assertTrue(CloudSettings(context).isLoggedIn)
+            assertFalse(store.accounts().any { it.profileId == first.profileId })
+            first.saveSession("13800000003", "New number")
+            assertFalse(first.autoCheckin)
         } finally {
             registry.edit().putString("active", previousActive).putStringSet("ids", previousIds).commit()
             context.deleteSharedPreferences("wearbuddy_account_${first.profileId}")
             context.deleteSharedPreferences("wearbuddy_account_${second.profileId}")
+            context.deleteSharedPreferences("wearbuddy_account_${expired.profileId}")
         }
     }
 }

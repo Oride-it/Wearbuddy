@@ -42,8 +42,10 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import com.wear.wearbuddy.data.Artifact
+import com.wear.wearbuddy.presentation.BackEdgeButton
 import com.wear.wearbuddy.presentation.EmptyHint
 import com.wear.wearbuddy.presentation.LocalStrings
+import com.wear.wearbuddy.presentation.plus
 import com.wear.wearbuddy.presentation.rememberClickHaptic
 import com.wear.wearbuddy.vm.AppViewModel
 import com.wear.wearbuddy.vm.artifactPreviewKey
@@ -62,17 +64,22 @@ fun WorkspaceScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
     val rotaryFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { rotaryFocus.requestFocus() }
 
-    ScreenScaffold(scrollState = listState, modifier = modifier, contentPadding = PaddingValues(0.dp)) {
+    ScreenScaffold(
+        scrollState = listState,
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        edgeButton = { BackEdgeButton(actions::closeOverlay) }
+    ) { padding ->
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().rotaryScrollable(
                 RotaryScrollableDefaults.behavior(listState), rotaryFocus
             ),
-            contentPadding = PaddingValues(
+            contentPadding = padding + PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
                 top = 26.dp,
-                bottom = 16.dp
+                bottom = 8.dp
             ),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {

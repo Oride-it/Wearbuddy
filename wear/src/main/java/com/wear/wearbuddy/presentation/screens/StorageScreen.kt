@@ -31,6 +31,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import com.wear.wearbuddy.presentation.BackEdgeButton
 import com.wear.wearbuddy.presentation.LocalStrings
 import com.wear.wearbuddy.presentation.SectionCard
 import com.wear.wearbuddy.presentation.plus
@@ -40,7 +41,7 @@ import java.util.Locale
 
 /** 存储空间（覆盖页）：缓存/数据占用 + 清除缓存。 */
 @Composable
-fun StorageScreen(modifier: Modifier = Modifier) {
+fun StorageScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     val s = LocalStrings.current
     val context = LocalContext.current
     val listState = rememberTransformingLazyColumnState()
@@ -49,7 +50,12 @@ fun StorageScreen(modifier: Modifier = Modifier) {
     var dataBytes by remember { mutableStateOf(dirSize(context.filesDir)) }
     var confirming by remember { mutableStateOf(false) }
 
-    ScreenScaffold(scrollState = listState, modifier = modifier) { padding ->
+    ScreenScaffold(
+        scrollState = listState,
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        edgeButton = { BackEdgeButton(onBack) }
+    ) { padding ->
         TransformingLazyColumn(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -57,7 +63,7 @@ fun StorageScreen(modifier: Modifier = Modifier) {
                 start = 14.dp,
                 end = 14.dp,
                 top = 26.dp,
-                bottom = 40.dp
+                bottom = 8.dp
             )
         ) {
             item {
