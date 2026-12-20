@@ -32,6 +32,8 @@ interface LocalizedStrings {
     val statusFailed: String
     val statusStopped: String
     val send: String
+    val creatingChat: String
+    val sendingMessage: String
     val stop: String
     val retry: String
     val modelPickerTitle: String
@@ -232,6 +234,8 @@ private object ZhStrings : LocalizedStrings {
     override val statusFailed = "失败"
     override val statusStopped = "已中断"
     override val send = "发送"
+    override val creatingChat = "正在创建对话…"
+    override val sendingMessage = "正在发送消息…"
     override val stop = "停止"
     override val retry = "重试"
     override val modelPickerTitle = "选择模型"
@@ -432,6 +436,8 @@ private object EnStrings : LocalizedStrings {
     override val statusFailed = "Failed"
     override val statusStopped = "Stopped"
     override val send = "Send"
+    override val creatingChat = "Creating chat…"
+    override val sendingMessage = "Sending message…"
     override val stop = "Stop"
     override val retry = "Retry"
     override val modelPickerTitle = "Choose model"

@@ -1,5 +1,11 @@
 package com.wear.wearbuddy.presentation.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +53,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.flow.first
@@ -73,12 +81,12 @@ import com.wear.wearbuddy.presentation.statusLabelOf
 import com.wear.wearbuddy.vm.AppViewModel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import kotlin.math.abs
 
 private val ChatControlsBottomInset = 28.dp
 private val ChatTopInset = 26.dp
 private val ChatBottomInset = ChatControlsBottomInset + 58.dp
 private const val LATEST_MESSAGE = "latest-message"
-private const val ASK_CARD = "ask"
 
 /**
  * 任务详情（覆盖页）：状态头（思考中转圈）、完整对话消息（含「思考」过程）、
@@ -120,18 +128,16 @@ private fun TaskConversation(
     val conversationEndIndex = 1 + (if (state.historySyncFailed) 1 else 0) +
         (if (task.error != null) 1 else 0) +
         (if (loadingEmptyHistory || waitingForFirstMessage) 1 else state.history.size) +
-        (if (showPendingReply) 1 else 0)
-    val latestKey = if (ask == null) LATEST_MESSAGE else ASK_CARD
+        (if (showPendingReply) 1 else 0) + (if (ask != null) 1 else 0)
     // 列表坐标从顶部内边距后开始，末尾标记需停在悬浮按钮上方。
     val reserve = with(LocalDensity.current) { (ChatTopInset + ChatBottomInset + 4.dp).roundToPx() }
     val tolerance = with(LocalDensity.current) { 18.dp.roundToPx() }
-    val atLatest by remember(listState, latestKey, reserve, tolerance) {
+    val atLatest by remember(listState, reserve, tolerance) {
         derivedStateOf {
             val layout = listState.layoutInfo
-            val row = layout.visibleItemsInfo.firstOrNull { it.key == latestKey }
+            val row = layout.visibleItemsInfo.firstOrNull { it.key == LATEST_MESSAGE }
             val target = (layout.viewportSize.height - reserve).coerceAtLeast(0)
             row != null && when {
-                latestKey == ASK_CARD -> row.offset in -tolerance..tolerance
                 !listState.canScrollBackward -> row.offset <= target + tolerance
                 else -> row.offset in (target - tolerance)..(target + tolerance)
             }
@@ -140,6 +146,9 @@ private fun TaskConversation(
     val latestVisible by rememberUpdatedState(atLatest)
     var followLatest by remember { mutableStateOf(true) }
     var rotaryScrolling by remember { mutableStateOf(false) }
+    var controlsVisible by rememberSaveable { mutableStateOf(true) }
+    val controlsFade by animateFloatAsState(if (controlsVisible) 1f else 0f, label = "Chat controls scrim")
+    var askDialogVisible by remember(ask) { mutableStateOf(ask != null) }
     var artifactsExpanded by rememberSaveable { mutableStateOf(false) }
     val scrollTracker = remember {
         object : NestedScrollConnection {
@@ -156,11 +165,10 @@ private fun TaskConversation(
     }
     suspend fun scrollToLatest() {
         val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
-        val offset = if (ask != null) 0 else -(height - reserve).coerceAtLeast(0)
-        listState.scrollToItem(conversationEndIndex, offset)
+        listState.scrollToItem(conversationEndIndex, -(height - reserve).coerceAtLeast(0))
     }
     val hasConversation = state.history.isNotEmpty() || ask != null
-    LaunchedEffect(Unit) { rotaryFocus.requestFocus() }
+    LaunchedEffect(askDialogVisible) { if (!askDialogVisible) rotaryFocus.requestFocus() }
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (!scrolling && rotaryScrolling) {
@@ -172,10 +180,24 @@ private fun TaskConversation(
     LaunchedEffect(conversationEndIndex, state.history.lastOrNull(), ask, reserve) {
         if (hasConversation && followLatest) scrollToLatest()
     }
+    val controlsGesture = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                    .firstOrNull { it.id == down.id && it.pressed } ?: break
+                val drag = change.position - down.position
+                if (maxOf(abs(drag.x), abs(drag.y)) > viewConfiguration.touchSlop) {
+                    if (abs(drag.y) > abs(drag.x)) controlsVisible = drag.y > 0f
+                    break
+                }
+            }
+        }
+    }
 
     ScreenScaffold(
         scrollState = listState,
-        modifier = modifier,
+        modifier = modifier.then(controlsGesture),
         contentPadding = PaddingValues(0.dp),
         timeText = { TimeText(backgroundColor = Color.Transparent) }
     ) {
@@ -190,12 +212,14 @@ private fun TaskConversation(
                 )
                 onDrawWithContent {
                     drawContent()
-                    drawRect(fade)
+                    if (controlsFade > 0f) drawRect(fade, alpha = controlsFade)
                 }
             }.nestedScroll(scrollTracker)
-                .onPreRotaryScrollEvent {
+                .onPreRotaryScrollEvent { event ->
                     rotaryScrolling = true
                     followLatest = false
+                    if (event.verticalScrollPixels < 0f) controlsVisible = true
+                    if (event.verticalScrollPixels > 0f && listState.canScrollForward) controlsVisible = false
                     false
                 }
                 .rotaryScrollable(RotaryScrollableDefaults.behavior(listState), rotaryFocus),
@@ -318,8 +342,13 @@ private fun TaskConversation(
                 }
             }
             if (ask != null) {
-                item(key = ASK_CARD) {
-                    AskCard(ask, state.busy) { picks -> actions.answerAsk(ask, picks) }
+                item(key = "ask") {
+                    FilledTonalButton(
+                        onClick = { askDialogVisible = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(if (ask.permission) s.askPermission else s.askPrompt) },
+                        transformation = null
+                    )
                 }
             }
             // 跳到最新消息时，让后续操作留在屏幕下方，避免与悬浮按钮重叠。
@@ -415,17 +444,31 @@ private fun TaskConversation(
             }
             item(key = "bottom") { Spacer(Modifier.height(1.dp)) }
         }
-        InputBar(
-            onJumpToLatest = {
-                followLatest = true
-                scope.launch { scrollToLatest() }
-            },
-            atLatest = atLatest || !hasConversation,
-            onModelClick = actions::openModelPicker,
-            onOpenInput = { actions.openCompose(task.id) },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = ChatControlsBottomInset),
-            enabled = !state.busy && (task.status != TaskStatus.WORKING || state.history.isNotEmpty())
-        )
+        AnimatedVisibility(
+            visible = controlsVisible,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            InputBar(
+                onJumpToLatest = {
+                    followLatest = true
+                    scope.launch { scrollToLatest() }
+                },
+                atLatest = atLatest || !hasConversation,
+                onModelClick = actions::openModelPicker,
+                onOpenInput = { actions.openCompose(task.id) },
+                modifier = Modifier.padding(bottom = ChatControlsBottomInset),
+                enabled = !state.busy && (task.status != TaskStatus.WORKING || state.history.isNotEmpty())
+            )
+        }
+    }
+    if (ask != null) {
+        key(ask) {
+            AskDialog(ask, askDialogVisible, state.busy, onDismiss = { askDialogVisible = false }) { picks ->
+                actions.answerAsk(ask, picks)
+            }
+        }
     }
 }
 
@@ -433,6 +476,10 @@ private fun TaskConversation(
 internal fun NewChatScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
     val state by actions.ui.collectAsState()
     val s = LocalStrings.current
+    if (state.busy) {
+        ChatLoading(s.creatingChat, modifier)
+        return
+    }
     Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -2,6 +2,7 @@ package com.wear.wearbuddy.presentation
 
 import android.app.Application
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
@@ -48,11 +49,10 @@ class ConversationFlowTest {
             compose.waitUntil(5000) { vm.ui.value.overlay == Overlay.NewChat }
             compose.waitUntil(5000) { compose.onAllNodesWithContentDescription(stringsOf("zh").composeTitle).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("语音输入").assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(500)
-            compose.waitForIdle()
-            compose.onNodeWithContentDescription(stringsOf("zh").composeTitle).performClick()
-            compose.waitForIdle()
-            compose.runOnIdle { assertEquals(Overlay.Compose(null), vm.ui.value.overlay) }
+            compose.onNodeWithContentDescription(stringsOf("zh").composeTitle)
+                .assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.OnClick) { it() }
+            compose.waitUntil(5000) { vm.ui.value.overlay == Overlay.Compose(null) }
             compose.waitUntil(5000) { compose.onAllNodesWithText("粘贴").fetchSemanticsNodes().isNotEmpty() }
             for (label in listOf("图片", "文件", "粘贴")) compose.onNodeWithText(label).assertIsDisplayed()
             compose.onAllNodes(hasScrollAction() and hasAnyDescendant(hasText("粘贴"))).onLast().performTouchInput { swipeUp() }
@@ -60,7 +60,9 @@ class ConversationFlowTest {
             compose.onNodeWithText("换行").assertDoesNotExist()
             compose.onNodeWithText("发送").assertIsDisplayed().assertIsNotEnabled()
             compose.runOnIdle { assertEquals(Overlay.Compose(null), vm.ui.value.overlay); vm.closeOverlay() }
-            compose.onNodeWithContentDescription("选择模型").performClick()
+            compose.onNodeWithContentDescription("选择模型")
+                .assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.OnClick) { it() }
             compose.runOnIdle { assertEquals(Overlay.ModelPicker, vm.ui.value.overlay); vm.closeOverlay() }
             compose.onNodeWithContentDescription(stringsOf("zh").composeTitle).assertIsDisplayed()
             compose.onNodeWithContentDescription("语音输入").assertDoesNotExist()
@@ -142,7 +144,7 @@ class ConversationFlowTest {
             compose.onNodeWithText("报告.txt").assertDoesNotExist()
             compose.onNodeWithContentDescription("语音输入").assertDoesNotExist()
             val list = compose.onNode(hasScrollAction())
-            list.performTouchInput { swipeDown() }
+            list.performTouchInput { swipeDown(startY = height * .25f, endY = height * .75f) }
             list.performScrollToNode(hasText("历史消息 10"))
             val reader = compose.onNodeWithText("历史消息 10")
             val top = reader.getUnclippedBoundsInRoot().top
@@ -166,6 +168,39 @@ class ConversationFlowTest {
             list.performScrollToIndex(indexForKey("browse-workspace"))
             compose.onNodeWithContentDescription("回到最新消息").performClick()
             compose.onNodeWithText("最新消息").assertIsDisplayed()
+            compose.onNodeWithContentDescription("选择模型").assertIsDisplayed()
+            list.performTouchInput { swipeUp(startY = height * .75f, endY = height * .25f) }
+            compose.onNodeWithContentDescription("选择模型").assertDoesNotExist()
+            compose.onNodeWithContentDescription("回到最新消息").assertDoesNotExist()
+            compose.onNodeWithContentDescription(stringsOf("zh").composeTitle).assertDoesNotExist()
+            list.performTouchInput { swipeDown(startY = height * .25f, endY = height * .75f) }
+            compose.onNodeWithContentDescription("选择模型").assertIsDisplayed()
+        } finally { compose.runOnIdle { owner.clear() } }
+    }
+
+    @Test fun pendingQuestionsOpenAutomaticallyAndShowNewQuestions() {
+        val first = AskQuestion(listOf(AskItem("format", "想要什么格式？")), requestId = "first")
+        val next = AskQuestion(listOf(AskItem("language", "想用什么语言？")), requestId = "next")
+        val task = Task("ask-test", "待确认的任务", TaskStatus.WORKING, ExecEnv.CLOUD, 0, 0)
+        var state by mutableStateOf(UiState(overlay = Overlay.TaskDetail(task.id), tasks = listOf(task)))
+        val owner = ViewModelStore()
+        val vm = AppViewModel(app)
+        owner.put("vm", vm)
+        try {
+            compose.setContent { WearbuddyTheme { AppScaffold { TaskDetailContent(state, vm) } } }
+            compose.onNodeWithText("确认").assertDoesNotExist()
+            compose.runOnIdle {
+                state = state.copy(tasks = listOf(task.copy(status = TaskStatus.BLOCKED, ask = first)))
+            }
+            compose.onNodeWithText("想要什么格式？").assertIsDisplayed()
+            compose.onNodeWithText("确认").assertIsNotEnabled()
+            compose.runOnIdle {
+                state = state.copy(tasks = listOf(task.copy(status = TaskStatus.BLOCKED, ask = next)))
+            }
+            compose.onNodeWithText("想用什么语言？").assertIsDisplayed()
+            compose.onNodeWithText("想要什么格式？").assertDoesNotExist()
+            compose.runOnIdle { state = state.copy(tasks = listOf(task)) }
+            compose.onNodeWithText("确认").assertDoesNotExist()
         } finally { compose.runOnIdle { owner.clear() } }
     }
 

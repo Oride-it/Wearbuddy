@@ -354,7 +354,7 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
     }
 
     /** History replay shares the prompt connection, so live updates cannot be stolen by a second reader. */
-    fun loadHistory(id: String): List<ChatMessage> = linkOf(id).snapshot().messages
+    fun loadHistory(id: String, session: Session? = null): List<ChatMessage> = linkOf(id, session).snapshot().messages
 
     internal var onStreamChanged: ((String, AcpSnapshot) -> Unit)? = null
 
@@ -533,15 +533,11 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
         when {
             question.rpcId != null -> link.replyToServer(question.rpcId, "result", question.rpcOutcome(picks))
             picks == null -> cancelTurn(session)
-            requestId == null -> {
-                sendPrompt(session, answer)
-                return
-            }
             else -> link.rpc(
                 ACP_RESOLVE_INTERRUPTION,
                 JSONObject()
                     .put("sessionId", link.session.sessionId)
-                    .put("toolCallId", requestId)
+                    .put("toolCallId", checkNotNull(requestId))
                     .put("decision", "allow")
                     .put("answers", question.answers(picks))
             )

@@ -1,6 +1,7 @@
 package com.wear.wearbuddy.data
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -81,8 +82,7 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
         withContext(Dispatchers.IO) {
             val model = currentModel()
             val conversation = client.createConversation(prompt, model)
-            val session = conversation.session ?: client.fetchSession(conversation.id)
-            sessions[conversation.id] = session
+            conversation.session?.let { sessions[conversation.id] = it }
             val task = Task(
                 id = conversation.id,
                 title = conversation.title ?: prompt,
@@ -91,12 +91,13 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
                 doneSteps = 0,
                 totalSteps = 0
             )
-            _tasks.update { listOf(task) + it }
+            _tasks.update { tasks -> listOf(task) + tasks.filterNot { it.id == task.id } }
             startPolling(conversation.id)
             // create 里的 prompt 只用来生成会话标题，首轮指令必须通过 ACP session/prompt 下发。
             deliver(conversation.id) {
+                val session = sessionOf(conversation.id)
                 applyModel(conversation.id, session)
-                client.sendPrompt(session, prompt, attachments)
+                if (conversation.id !in stoppedIds) client.sendPrompt(session, prompt, attachments)
             }
             conversation.id
         }
@@ -115,7 +116,8 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
 
     override suspend fun answerAsk(id: String, ask: AskQuestion, picks: Map<String, AskPick>?) = withContext(Dispatchers.IO) {
         check(_tasks.value.firstOrNull { it.id == id }?.ask == ask) { "这条提问已更新" }
-        client.resolveInterruption(sessionOf(id), ask, picks)
+        val replyAsMessage = picks != null && ask.rpcId == null && ask.requestId == null
+        if (!replyAsMessage) client.resolveInterruption(sessionOf(id), ask, picks)
         handledAsks[id] = ask
         val stopped = picks == null && ask.rpcId == null
         if (stopped) setStopped(id, true)
@@ -128,6 +130,9 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
             else task
         }
         startPolling(id)
+        if (replyAsMessage) {
+            deliver(id) { client.sendPrompt(sessionOf(id), ask.answerText(picks)) }
+        }
     }
 
     override suspend fun uploadAttachment(name: String, mimeType: String, bytes: ByteArray): Artifact =
@@ -137,7 +142,7 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
         withContext(Dispatchers.IO) { client.downloadArtifact(artifact, conversationId) }
 
     override suspend fun loadHistory(id: String): List<ChatMessage> =
-        withContext(Dispatchers.IO) { client.loadHistory(id) }
+        withContext(Dispatchers.IO) { client.loadHistory(id, sessions[id]) }
 
     override suspend fun listWorkspaceDir(id: String, path: String): List<SandboxEntry> =
         withContext(Dispatchers.IO) {
@@ -315,14 +320,17 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
 
     private fun deliver(id: String, call: () -> Unit) {
         scope.launch {
+            if (id in stoppedIds) return@launch
             try {
                 withContext(Dispatchers.IO) { call() }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: java.io.IOException) {
                 // A lost response does not mean the accepted task stopped on the server.
-                updateTask(id) { it.copy(error = "连接中断，正在重新同步云端进度") }
+                updateTask(id) { if (it.status.isTerminal()) it else it.copy(error = "连接中断，正在重新同步云端进度") }
             } catch (e: Exception) {
                 updateTask(id) {
-                    it.copy(status = TaskStatus.FAILED,
+                    if (it.status.isTerminal()) it else it.copy(status = TaskStatus.FAILED,
                         error = "指令下发失败：" + (e.message ?: e.javaClass.simpleName).take(60))
                 }
             }
@@ -466,8 +474,12 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
         if (stopped) return TaskStatus.STOPPED
         if (stream?.ask != null) return TaskStatus.BLOCKED
         val handled = handledAsks[id]
-        val stillHandled = handled != null &&
-            (remoteAsk?.requestId == null || remoteAsk.requestId == handled.requestId)
+        val stillHandled = handled != null && when {
+            remoteAsk == null -> true
+            remoteAsk.requestId != null -> remoteAsk.requestId == handled.requestId
+            remoteAsk.items.all { it.question.isBlank() && it.options.isEmpty() } -> true
+            else -> remoteAsk.items == handled.items
+        }
         val status = if (remoteStatus == TaskStatus.BLOCKED && stillHandled) TaskStatus.WORKING else remoteStatus
         return TaskStates.resolve(status, stream?.status)
     }

@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +34,7 @@ import com.wear.wearbuddy.presentation.AttachmentStrip
 import com.wear.wearbuddy.presentation.FilePickerActivity
 import com.wear.wearbuddy.data.Artifact
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -49,6 +51,7 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
@@ -118,6 +121,11 @@ fun ComposeScreen(
         if (result.resultCode == Activity.RESULT_OK) result.data?.data?.let { addAttachment(it, "application/octet-stream") }
     }
 
+    if (state.busy) {
+        ChatLoading(if (taskId == null) s.creatingChat else s.sendingMessage, modifier)
+        return
+    }
+
     ScreenScaffold(
         scrollState = listState,
         modifier = modifier,
@@ -127,6 +135,7 @@ fun ComposeScreen(
                 buttonSize = EdgeButtonSize.Small,
                 onClick = {
                     haptic()
+                    keyboard?.hide()
                     actions.submitCompose(taskId, text, attachments)
                 },
                 enabled = !state.busy && (text.isNotBlank() || attachments.isNotEmpty())
@@ -219,6 +228,19 @@ fun ComposeScreen(
                     onRemove = { file -> attachments = attachments.filterNot { it.uri == file.uri } }
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun ChatLoading(label: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircularProgressIndicator(Modifier.size(40.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }
     }
 }

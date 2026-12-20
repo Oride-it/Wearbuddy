@@ -326,31 +326,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendTask(text: String = _ui.value.draft) {
         val prompt = text.trim()
         if (prompt.isBlank() || _ui.value.busy) return
+        val origin = _ui.value.overlay
+        val source = repo
         _ui.update { it.copy(busy = true) }
-        val fromDraft = _ui.value.overlay == Overlay.NewChat
         viewModelScope.launch {
-            runCatching { repo.dispatch(prompt, ExecEnv.CLOUD) }
-                .onSuccess { id ->
-                    if (fromDraft) settings.hasDraftChat = false
-                    _ui.update {
-                        it.copy(
-                            busy = false,
-                            draft = "",
-                            hasDraftChat = settings.hasDraftChat,
-                            historySyncFailed = false,
-                            history = listOf(ChatMessage(ChatRole.USER, prompt)),
-                            historyLoading = false,
-                            historyBusy = true,
-                            overlay = Overlay.TaskDetail(id)
-                        )
-                    }
-                    startHistoryWatcher(id)
-                }
-                .onFailure { e ->
-                    _ui.update { it.copy(busy = false, toast = e.message ?: "下发失败") }
-                    clearToastLater()
-                }
+            createChat(source, origin, ChatMessage(ChatRole.USER, prompt))
         }
+    }
+
+    private suspend fun createChat(source: TaskRepository, origin: Overlay?, outgoing: ChatMessage) {
+        val prompt = outgoing.text.ifBlank { outgoing.attachments.firstOrNull()?.name ?: "新任务" }
+        val id = try {
+            source.dispatch(prompt, ExecEnv.CLOUD, outgoing.attachments)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (source === repo) {
+                _ui.update { it.copy(busy = false) }
+                showToast(e.message ?: "下发失败")
+            }
+            return
+        }
+        if (source !== repo) return
+        val current = _ui.value
+        if (current.overlay != origin) {
+            _ui.update { it.copy(busy = false) }
+            return
+        }
+        if (origin == Overlay.NewChat || origin == Overlay.Compose(null)) settings.hasDraftChat = false
+        val tasks = source.tasks.value
+        val task = tasks.firstOrNull { it.id == id }
+        _ui.update {
+            it.copy(
+                busy = false,
+                draft = "",
+                replyDraft = "",
+                hasDraftChat = settings.hasDraftChat,
+                historySyncFailed = false,
+                history = task?.messages.orEmpty().ifEmpty { listOf(outgoing) },
+                historyLoading = false,
+                historyBusy = task?.status == TaskStatus.WORKING,
+                cloudModel = null,
+                tasks = tasks,
+                overlay = Overlay.TaskDetail(id)
+            )
+        }
+        startHistoryWatcher(id)
     }
 
     fun openTask(id: String) {
@@ -423,64 +444,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun submitCompose(taskId: String?, text: String, attachments: List<PendingAttachment>) {
         val prompt = text.trim()
         if ((prompt.isBlank() && attachments.isEmpty()) || _ui.value.busy) return
+        val origin = Overlay.Compose(taskId)
+        if (_ui.value.overlay != origin) return
+        val source = repo
         _ui.update { it.copy(busy = true) }
         viewModelScope.launch {
-            val uploaded = runCatching {
+            val artifacts = try {
                 val resolver = getApplication<Application>().contentResolver
                 attachments.map { att ->
                     val bytes = withContext(Dispatchers.IO) {
                         resolver.openInputStream(Uri.parse(att.uri))?.use { it.readBytes() }
                             ?: throw IllegalStateException("无法读取 ${att.name}")
                     }
-                    repo.uploadAttachment(att.name, att.mimeType, bytes)
+                    source.uploadAttachment(att.name, att.mimeType, bytes)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (source === repo) {
+                    _ui.update { it.copy(busy = false) }
+                    showToast(e.message ?: "附件上传失败")
+                }
+                return@launch
+            }
+            if (source !== repo) return@launch
+            val outgoing = ChatMessage(ChatRole.USER, prompt, artifacts)
+            if (taskId == null) {
+                createChat(source, origin, outgoing)
+                return@launch
+            }
+            val detail = Overlay.TaskDetail(taskId)
+            _ui.update {
+                if (it.overlay == origin || it.overlay == detail) {
+                    it.copy(
+                        busy = false,
+                        overlay = detail,
+                        replyDraft = "",
+                        history = it.history + outgoing,
+                        historyBusy = true
+                    )
+                } else {
+                    it.copy(busy = false)
                 }
             }
-            uploaded
-                .onSuccess { artifacts ->
-                    val outgoing = ChatMessage(ChatRole.USER, prompt, artifacts)
-                    if (taskId == null) {
-                        val dispatchPrompt = prompt.ifBlank { artifacts.firstOrNull()?.name ?: "新任务" }
-                        runCatching { repo.dispatch(dispatchPrompt, ExecEnv.CLOUD, artifacts) }
-                            .onSuccess { id ->
-                                settings.hasDraftChat = false
-                                _ui.update {
-                                    it.copy(
-                                        busy = false,
-                                        draft = "",
-                                        hasDraftChat = false,
-                                        historySyncFailed = false,
-                                        history = listOf(outgoing),
-                                        historyLoading = false,
-                                        historyBusy = true,
-                                        overlay = Overlay.TaskDetail(id)
-                                    )
-                                }
-                                startHistoryWatcher(id)
-                            }
-                            .onFailure { e ->
-                                _ui.update { it.copy(busy = false, toast = e.message ?: "下发失败") }
-                                clearToastLater()
-                            }
-                    } else {
-                        _ui.update {
-                            it.copy(
-                                busy = false,
-                                overlay = Overlay.TaskDetail(taskId),
-                                replyDraft = "",
-                                history = it.history + outgoing,
-                                historyBusy = true
-                            )
-                        }
-                        startHistoryWatcher(taskId)
-                        viewModelScope.launch {
-                            withContext(Dispatchers.IO) { runCatching { repo.reply(taskId, prompt, artifacts) } }
-                        }
-                    }
+            if (_ui.value.overlay == detail) startHistoryWatcher(taskId)
+            try {
+                source.reply(taskId, prompt, artifacts)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (source === repo) {
+                    _ui.update { if (it.overlay == detail) it.copy(historyBusy = false) else it }
+                    showToast(e.message ?: "发送失败")
                 }
-                .onFailure { e ->
-                    _ui.update { it.copy(busy = false, toast = e.message ?: "附件上传失败") }
-                    clearToastLater()
-                }
+            }
         }
     }
 
@@ -595,17 +612,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 回答云端抛出的 askuser 问题。 */
     fun answerAsk(ask: AskQuestion, picks: Map<String, AskPick>?) {
-        val id = _ui.value.activeTaskId ?: return
-        if (_ui.value.busy || _ui.value.activeTask?.ask != ask) return
+        val state = _ui.value
+        val task = state.activeTask ?: return
+        if (state.busy || task.status != TaskStatus.BLOCKED || task.ask != ask) return
         if (picks != null && picks.values.all { it.isEmpty }) return
+        val source = repo
         _ui.update { it.copy(busy = true) }
         viewModelScope.launch {
-            runCatching { repo.answerAsk(id, ask, picks) }
-                .onSuccess { _ui.update { it.copy(busy = false) } }
-                .onFailure { e ->
-                    _ui.update { it.copy(busy = false, toast = e.message ?: "应答失败") }
-                    clearToastLater()
-                }
+            try {
+                source.answerAsk(task.id, ask, picks)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (source === repo) showToast(e.message ?: "应答失败")
+            } finally {
+                if (source === repo) _ui.update { it.copy(busy = false) }
+            }
         }
     }
 
@@ -647,11 +669,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun refreshCloudModel(id: String) {
+        val source = repo
         viewModelScope.launch {
             val model = withContext(Dispatchers.IO) {
-                runCatching { repo.remoteModel(id) }.getOrNull()
+                runCatching { source.remoteModel(id) }.getOrNull()
             }
-            _ui.update { it.copy(cloudModel = model) }
+            _ui.update { if (source === repo && it.activeTaskId == id) it.copy(cloudModel = model) else it }
         }
     }
 
@@ -904,7 +927,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         (repo as? CloudTaskRepository)?.close()
         repo = buildRepo()
         bindRepo()
-        _ui.update { it.copy(overlay = null, login = LoginForm()) }
+        _ui.update { it.copy(overlay = null, login = LoginForm(), busy = false) }
         showToast("登录已过期，请重新登录")
     }
 
