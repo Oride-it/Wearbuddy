@@ -13,13 +13,15 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.*
 import com.wear.wearbuddy.presentation.BackEdgeButton
 import com.wear.wearbuddy.presentation.plus
-import com.wear.wearbuddy.presentation.watchItemScale
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import com.wear.wearbuddy.vm.AppViewModel
 
 @Composable
 fun ComputerPickerScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
     val state by actions.ui.collectAsState()
     val list = rememberTransformingLazyColumnState()
+    val transformation = rememberTransformationSpec()
     val zh = state.language == "zh"
     ScreenScaffold(scrollState = list, modifier = modifier, contentPadding = PaddingValues(0.dp),
         edgeButton = { BackEdgeButton(actions::closeOverlay) }) { padding ->
@@ -29,7 +31,8 @@ fun ComputerPickerScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
             item { ListHeader { Text(if (zh) "选择电脑" else "Computer") } }
             item(key = "cloud") {
                 RadioButton(selected = state.selectedDeviceId.isEmpty(), onSelect = { actions.selectComputer(null) },
-                    modifier = Modifier.fillMaxWidth().watchItemScale(this),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation),
                     label = { Text(if (zh) "云电脑" else "Cloud computer") },
                     icon = { Icon(Icons.Rounded.Cloud, null) })
             }
@@ -45,7 +48,8 @@ fun ComputerPickerScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
             items(state.computers, key = { it.id }) { computer ->
                 RadioButton(selected = state.selectedDeviceId == computer.id,
                     onSelect = { actions.selectComputer(computer) }, enabled = computer.remoteAllowed,
-                    modifier = Modifier.fillMaxWidth().watchItemScale(this),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation),
                     label = { Text(computer.name, maxLines = 2) },
                     secondaryLabel = { Text(if (!computer.remoteAllowed) (if (zh) "远程访问已关闭" else "Remote access disabled")
                         else if (computer.online) (if (zh) "在线" else "Online") else (if (zh) "离线" else "Offline")) },

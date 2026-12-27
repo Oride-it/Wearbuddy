@@ -8,7 +8,8 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.*
 import com.wear.wearbuddy.data.*
 import com.wear.wearbuddy.presentation.FieldInput
-import com.wear.wearbuddy.presentation.watchItemScale
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import com.wear.wearbuddy.vm.AppViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -26,16 +27,17 @@ internal fun AutomationEditorScreen(actions: AppViewModel, entry: CloudEntry?, m
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val transformation = rememberTransformationSpec()
     CloudList(if (entry == null) "新建定时任务" else "编辑定时任务", modifier, actions::closeOverlay) {
         item { Text("名称"); FieldInput(name, { name = it }, hint = "任务名称") }
         item { Text("任务内容"); FieldInput(prompt, { prompt = it }, hint = "让 WorkBuddy 做什么", singleLine = false) }
         if (entry != null) item {
             RadioButton(selected = mode == ScheduleMode.Existing, onSelect = { mode = ScheduleMode.Existing },
-                label = { Text("保留原计划") }, secondaryLabel = { Text(entry.summary) }, modifier = Modifier.fillMaxWidth().watchItemScale(this))
+                label = { Text("保留原计划") }, secondaryLabel = { Text(entry.summary) }, modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation), transformation = SurfaceTransformation(transformation))
         }
         for ((choice, label) in listOf(ScheduleMode.Daily to "每天", ScheduleMode.Weekdays to "工作日", ScheduleMode.Hourly to "每小时", ScheduleMode.Once to "执行一次")) item(key = choice.name) {
             RadioButton(selected = mode == choice, onSelect = { mode = choice }, label = { Text(label) },
-                modifier = Modifier.fillMaxWidth().watchItemScale(this), enabled = !busy)
+                modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation), transformation = SurfaceTransformation(transformation), enabled = !busy)
         }
         if (mode != ScheduleMode.Hourly && mode != ScheduleMode.Existing) item {
             Text("执行时间"); FieldInput(time, { time = it }, hint = "HH:mm")

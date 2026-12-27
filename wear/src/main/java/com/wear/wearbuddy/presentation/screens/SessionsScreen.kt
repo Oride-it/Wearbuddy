@@ -3,6 +3,7 @@ package com.wear.wearbuddy.presentation.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
@@ -151,7 +153,7 @@ fun SessionsScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
 
             if (task == null) {
                 item {
-                    FilledTonalButton(onClick = searchInput, modifier = Modifier.fillMaxWidth()) {
+                    FilledTonalButton(onClick = searchInput, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
                         Text(query.ifBlank { searchLabel }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -176,27 +178,22 @@ fun SessionsScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
                         )
                     }
                     items(sorted, key = { it.id }) { item ->
-                        Card(
-                            onClick = {
-                                haptic()
-                                selected = item.id
-                            },
+                        FilledTonalButton(
+                            onClick = { haptic(); selected = item.id },
                             modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                            shape = CircleShape,
                             transformation = SurfaceTransformation(transformation),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     if (item.id in pinned) "📌 ${item.title}" else item.title,
                                     style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    textAlign = TextAlign.Center, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                                 )
-                                Spacer(Modifier.size(8.dp))
                                 StatusBadge(item.status)
                             }
                         }

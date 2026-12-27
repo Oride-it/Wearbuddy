@@ -1,5 +1,9 @@
 package com.wear.wearbuddy.presentation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -172,7 +176,14 @@ private fun OverlayScreen(overlay: Overlay, depth: Int, active: Boolean, onSwipe
                 when (overlay) {
                     is Overlay.AutomationEditor -> com.wear.wearbuddy.presentation.screens.AutomationEditorScreen(viewModel,
                         overlay.id?.let { com.wear.wearbuddy.data.CloudEntry(it, overlay.title, overlay.summary, configuration = overlay.configuration) }, edgeModifier)
-                    Overlay.ComputerPicker -> com.wear.wearbuddy.presentation.screens.ComputerPickerScreen(viewModel, edgeModifier)
+                    Overlay.ComputerPicker -> {
+                        val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
+                        AnimatedVisibility(
+                            visibleState = visibility, modifier = Modifier.fillMaxSize(),
+                            enter = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                                scaleIn(initialScale = .92f, animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
+                        ) { com.wear.wearbuddy.presentation.screens.ComputerPickerScreen(viewModel, edgeModifier) }
+                    }
                     Overlay.NewChat -> com.wear.wearbuddy.presentation.screens.NewChatScreen(viewModel, edgeModifier)
                     is Overlay.TaskDetail -> TaskDetailScreen(viewModel, edgeModifier)
                     is Overlay.Compose -> ComposeScreen(viewModel, overlay.taskId, edgeModifier)

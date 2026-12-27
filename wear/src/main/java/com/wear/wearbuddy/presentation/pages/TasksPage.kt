@@ -1,6 +1,5 @@
 package com.wear.wearbuddy.presentation.pages
 
-import com.wear.wearbuddy.presentation.watchItemScale
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -209,17 +210,20 @@ internal fun ConversationList(
             contentPadding = padding + PaddingValues(start = 12.dp, end = 12.dp, top = 26.dp, bottom = 40.dp)
         ) {
             item(key = "computer") {
-                androidx.wear.compose.material3.FilledTonalButton(
-                    onClick = onChooseComputer,
-                    modifier = Modifier.fillMaxWidth().height(32.dp).watchItemScale(this),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                ) {
-                    Text(state.selectedDeviceName.ifBlank { if (state.language == "zh") "云电脑" else "Cloud" },
-                        style = MaterialTheme.typography.labelMedium, modifier = Modifier.fillMaxWidth(),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    FilledTonalButton(
+                        onClick = { haptic(); onChooseComputer() },
+                        modifier = Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * .76f).dp).height(30.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 3.dp)
+                    ) {
+                        Text(state.selectedDeviceName.ifBlank { if (state.language == "zh") "云电脑" else "Cloud" },
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             item(key = "new") {
@@ -300,6 +304,7 @@ private fun SessionCapsuleMenu(
     val s = LocalStrings.current
     val copy = rememberCopyText()
     val listState = rememberTransformingLazyColumnState()
+    val transformation = rememberTransformationSpec()
 
     ScreenScaffold(
         scrollState = listState,
@@ -313,13 +318,14 @@ private fun SessionCapsuleMenu(
             contentPadding = padding + PaddingValues(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 8.dp)
         ) {
             item(key = "title") {
-                ListHeader(modifier = Modifier.fillMaxWidth(), transformation = null) {
+                ListHeader(modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation), transformation = SurfaceTransformation(transformation)) {
                     Text(task.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             item(key = "pin") {
                 CapsuleMenuAction(
-                    modifier = Modifier.watchItemScale(this),
+                    modifier = Modifier.transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation),
                     icon = Icons.Rounded.PushPin,
                     label = if (pinned) s.unpinSession else s.pinSession,
                     enabled = !busy,
@@ -328,7 +334,8 @@ private fun SessionCapsuleMenu(
             }
             item(key = "share") {
                 CapsuleMenuAction(
-                    modifier = Modifier.watchItemScale(this),
+                    modifier = Modifier.transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation),
                     icon = Icons.Rounded.Share,
                     label = s.shareSession,
                     enabled = !busy,
@@ -337,7 +344,8 @@ private fun SessionCapsuleMenu(
             }
             item(key = "rename") {
                 CapsuleMenuAction(
-                    modifier = Modifier.watchItemScale(this),
+                    modifier = Modifier.transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation),
                     icon = Icons.Rounded.Edit,
                     label = s.renameSessionLabel,
                     enabled = !busy,
@@ -346,7 +354,8 @@ private fun SessionCapsuleMenu(
             }
             item(key = "archive") {
                 CapsuleMenuAction(
-                    modifier = Modifier.watchItemScale(this),
+                    modifier = Modifier.transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation),
                     icon = Icons.Rounded.Archive,
                     label = s.archiveSession,
                     enabled = !busy,
@@ -355,7 +364,8 @@ private fun SessionCapsuleMenu(
             }
             item(key = "copy") {
                 CapsuleMenuAction(
-                    modifier = Modifier.watchItemScale(this),
+                    modifier = Modifier.transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation),
                     icon = Icons.Rounded.ContentCopy,
                     label = s.copyTextLabel,
                     enabled = true,
@@ -367,7 +377,8 @@ private fun SessionCapsuleMenu(
             }
             item(key = "delete") {
                 CapsuleMenuAction(
-                    modifier = Modifier.watchItemScale(this),
+                    modifier = Modifier.transformedHeight(this, transformation),
+                    transformation = SurfaceTransformation(transformation),
                     icon = Icons.Rounded.Delete,
                     label = s.deleteSession,
                     enabled = !busy,
@@ -382,6 +393,7 @@ private fun SessionCapsuleMenu(
 @Composable
 private fun CapsuleMenuAction(
     modifier: Modifier = Modifier,
+    transformation: SurfaceTransformation? = null,
     icon: ImageVector,
     label: String,
     enabled: Boolean,
@@ -403,7 +415,7 @@ private fun CapsuleMenuAction(
         shape = CircleShape,
         colors = colors,
         modifier = modifier.fillMaxWidth(),
-        transformation = null
+        transformation = transformation
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
