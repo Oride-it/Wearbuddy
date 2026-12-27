@@ -28,6 +28,20 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class WorkBuddyCloudClient(private val settings: CloudSettings) {
 
+    private val sourceDeviceId = settings.selectedDeviceId
+
+    data class PairedComputer(val id: String, val name: String, val online: Boolean, val remoteAllowed: Boolean)
+
+    internal fun saveScheduledTask(id: String?, body: JSONObject) {
+        toolMutation(if (id == null) "POST" else "PUT", SCHEDULES + (id?.let { "/${segment(it)}" } ?: ""), body)
+    }
+
+    fun listComputers(): List<PairedComputer> {
+        val data = callEnvelope("GET", "/console/as/conversation-sync/devices/online", null)
+            ?: error("电脑列表响应为空")
+        return parsePairedComputers(data)
+    }
+
     /** 刚上传文件的原始字节，供随后的 prompt 内联图片用（只留最近几个）。 */
     private val uploadCache = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, ByteArray>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
@@ -58,7 +72,7 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
     // ---------- 登录态 ----------
 
     fun probe(): Boolean = runCatching {
-        callEnvelope("GET", "/console/as/conversations/?type=cloud&page=1&size=1", null)
+        fetchAccountProfile()
     }.getOrNull() != null
 
     data class AccountProfile(val nickname: String, val avatarUrl: String)
@@ -156,7 +170,7 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
     /** 查会话详情（轮询用）。 */
     fun getConversation(id: String): RemoteConversation? {
         val data = callEnvelope("GET", "/console/as/conversations/${enc(id)}", null) ?: return null
-        return parseConversation(data, data.toString())
+        return parseConversation(data.optJSONObject("conversation") ?: data, data.toString())
     }
 
     /** 会话列表（云上模式）。 */
@@ -168,8 +182,9 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
         }
         val origins = URLEncoder.encode(CONVERSATION_ORIGINS, "UTF-8")
         val titleFilter = if (title.isBlank()) "" else "&title=${enc(title)}"
-        val path = "/console/as/conversations/?type=cloud&page=1&size=$size" +
+        val path = if (sourceDeviceId.isBlank()) "/console/as/conversations/?type=cloud&page=1&size=$size" +
             "&conversationOrigin=$origins&sort=$sort$titleFilter"
+        else "/console/as/conversations/?type=local&deviceId=${enc(sourceDeviceId)}&page=1&size=$size&ignoreEntId=true&includeOnlineFlag=true&sort=$sort$titleFilter"
         val data = callEnvelope("GET", path, null) ?: return emptyList()
         val array = data.optJSONArray("conversations") ?: return emptyList()
         return (0 until array.length()).mapNotNull { i -> parseConversation(array.optJSONObject(i)) }
@@ -204,37 +219,33 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
      * 若当前环境未返回独立分享短链，则整理会话标题与摘要文本用于系统分享和复制。
      */
     fun shareConversation(id: String, title: String, cachedMessages: List<ChatMessage> = emptyList()): String {
-        val directShare = runCatching {
-            callEnvelope(
-                "POST",
-                "/console/as/conversations/${enc(id)}/share",
-                JSONObject().put("id", id).put("conversationId", id)
-            )
-        }.getOrNull()
-        extractShareUrl(directShare)?.let { return "$title\n$it" }
-
-        val preparedShare = runCatching {
-            callEnvelope(
-                "POST",
-                "/clientcap/v1/shares/prepare",
-                JSONObject()
-                    .put("business", "conversation")
-                    .put("params", JSONObject().put("conversationId", id).put("title", title.take(60)))
-            )
-        }.getOrNull()
-        extractShareUrl(preparedShare)?.let { return "$title\n$it" }
-
-        val history = cachedMessages.ifEmpty {
-            runCatching { loadHistory(id) }.getOrDefault(emptyList())
-        }
-        val body = history
+        val messages = loadHistory(id).ifEmpty { cachedMessages }
             .filter { it.role == ChatRole.USER || it.role == ChatRole.ASSISTANT }
-            .takeLast(6)
-            .joinToString("\n\n") { msg ->
-                val speaker = if (msg.role == ChatRole.USER) "问" else "答"
-                "$speaker：${msg.text.trim().take(300)}"
+        check(messages.isNotEmpty()) { "请先加载完整对话，再分享" }
+        val conversation = JSONArray()
+        messages.forEachIndexed { index, message ->
+            val content = JSONArray().put(JSONObject().put("type", "text").put("text", message.text))
+            message.attachments.filter { it.mimeType?.startsWith("image/") == true }.forEach { image ->
+                val bytes = downloadArtifact(image, id)
+                content.put(JSONObject().put("type", "image").put("mimeType", image.mimeType)
+                    .put("data", Base64.getEncoder().encodeToString(bytes)))
             }
-        return if (body.isNotBlank()) "【$title】\n\n$body" else "$title\n${base()}/app"
+            conversation.put(JSONObject().put("id", "message-$index")
+                .put("messageType", if (message.role == ChatRole.USER) "user" else "assistant").put("content", content))
+        }
+        val prepared = callEnvelope("POST", "/v2/as/tasks/share/prepare", JSONObject()
+            .put("name", title).put("source", if (sourceDeviceId.isBlank()) "cloud" else "local").put("sourceId", id))
+            ?: error("服务器未返回分享凭据")
+        val prepareId = prepared.optString("prepareId")
+        if (prepareId.isBlank()) return extractShareUrl(prepared) ?: error("服务器未返回分享链接")
+        try {
+            val confirmed = callEnvelope("POST", "/v2/as/tasks/share/confirm/${enc(prepareId)}", JSONObject()
+                .put("name", title).put("conversationData", conversation).put("config", JSONObject().put("isPermanent", true)))
+            return extractShareUrl(confirmed) ?: error("服务器未生成对话分享链接")
+        } catch (error: Exception) {
+            runCatching { callEnvelope("POST", "/v2/as/tasks/share/cancel/${enc(prepareId)}", JSONObject()) }
+            throw error
+        }
     }
 
     private fun extractShareUrl(data: JSONObject?): String? {
@@ -893,6 +904,9 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
             connectTimeout = CONNECT_TIMEOUT
             readTimeout = READ_TIMEOUT
             settings.cookies.header(url)?.let { setRequestProperty("Cookie", it) }
+            if (URL(url).host == URL(base()).host && settings.accessToken.isNotBlank()) {
+                setRequestProperty("Authorization", "Bearer ${settings.accessToken}")
+            }
             setRequestProperty("User-Agent", settings.userAgent)
             setRequestProperty("Referer", base() + "/app")
             setRequestProperty("Accept", if (json) "application/json, text/plain, */*" else "*/*")

@@ -26,8 +26,8 @@ android {
         minSdk = 26
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 21
-        versionName = "1.0.20"
+        versionCode = 22
+        versionName = "1.0.21"
     }
 
     // Release 专用签名：手表侧载与覆盖升级需要固定签名
@@ -88,6 +88,7 @@ dependencies {
     implementation(libs.androidx.watchface.complications.data.source.ktx)
     implementation(libs.androidx.wear.tooling.preview)
     implementation(libs.compose.material3)
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.wear:wear-input:1.2.0")
     implementation(libs.compose.ui.tooling)
     implementation(libs.guava)

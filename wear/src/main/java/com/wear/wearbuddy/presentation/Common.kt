@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -564,3 +565,15 @@ fun maskPhone(phone: String): String =
 fun formatPoints(value: Double): String =
     if (value % 1.0 == 0.0) value.toLong().toString()
     else String.format(java.util.Locale.US, "%.1f", value)
+
+/** Symmetric scaling around the viewport centre for watch lists. */
+fun Modifier.watchItemScale(scope: androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope): Modifier =
+    with(scope) {
+        this@watchItemScale.graphicsLayer {
+            val progress = scrollProgress
+            val centre = (progress.topOffsetFraction + progress.bottomOffsetFraction) / 2f
+            val scale = (1f - kotlin.math.abs(centre - .5f) * .38f).coerceIn(.78f, 1f)
+            scaleX = scale
+            scaleY = scale
+        }
+    }

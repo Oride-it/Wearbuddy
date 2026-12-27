@@ -1,5 +1,6 @@
 package com.wear.wearbuddy.presentation.screens
 
+import com.wear.wearbuddy.presentation.watchItemScale
 import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -96,13 +97,13 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             contentPadding = padding + PaddingValues(start = 12.dp, end = 12.dp, top = 26.dp)
         ) {
             item(key = "about-header") {
-                ListHeader(modifier = Modifier.fillMaxWidth(), transformation = null) {
+                ListHeader(modifier = Modifier.fillMaxWidth().watchItemScale(this), transformation = null) {
                     Text(s.aboutHeader)
                 }
             }
             item(key = "app") {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().watchItemScale(this).padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Image(
@@ -120,13 +121,13 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         "v${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create("sans-serif-rounded", android.graphics.Typeface.NORMAL))),
                         fontWeight = FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         Build.MODEL,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create("sans-serif-rounded", android.graphics.Typeface.NORMAL))),
                         fontWeight = FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -137,7 +138,7 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             item(key = "introduction") {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxWidth().watchItemScale(this)
                         .clip(RoundedCornerShape(18.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
                         .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -168,14 +169,14 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             item(key = "developers-header") {
-                ListHeader(modifier = Modifier.fillMaxWidth(), transformation = null) {
+                ListHeader(modifier = Modifier.fillMaxWidth().watchItemScale(this), transformation = null) {
                     Text(s.developerList)
                 }
             }
             item(key = "developer-oride") {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxWidth().watchItemScale(this)
                         .clip(MaterialTheme.shapes.large)
                         .background(MaterialTheme.colorScheme.surfaceContainer)
                         .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -195,7 +196,7 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             item(key = "agreements-header") {
-                ListHeader(modifier = Modifier.fillMaxWidth(), transformation = null) {
+                ListHeader(modifier = Modifier.fillMaxWidth().watchItemScale(this), transformation = null) {
                     Text(s.agreementsHeader)
                 }
             }

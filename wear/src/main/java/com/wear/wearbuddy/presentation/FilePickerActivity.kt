@@ -323,8 +323,6 @@ private fun LocalFilePicker(
                         ) { Text(if (zh) "上一级" else "Up") }
                     }
                 }
-                if (settingsUnavailable && !granted) item { Text(if (zh) "手表未提供授权页面，仍可浏览可访问的文件夹。" else
-                    "This watch has no storage permission screen. Accessible folders can still be opened.") }
                 error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                 when {
                     current == null -> item { CircularProgressIndicator() }

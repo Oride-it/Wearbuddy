@@ -16,6 +16,7 @@ import com.wear.wearbuddy.data.CloudSettings
 import com.wear.wearbuddy.data.CloudCommand
 import com.wear.wearbuddy.data.CloudDestination
 import com.wear.wearbuddy.data.CloudEntry
+import com.wear.wearbuddy.data.cloudEntryDetails
 import com.wear.wearbuddy.data.CloudTool
 import com.wear.wearbuddy.data.GrowthTask
 import com.wear.wearbuddy.data.loadCloudPage
@@ -83,6 +84,8 @@ sealed interface Overlay {
     data class Compose(val taskId: String?) : Overlay
     data object AddProject : Overlay
     data object ModelPicker : Overlay
+    data class AutomationEditor(val id: String?, val title: String, val configuration: String, val summary: String, val returnTo: Overlay) : Overlay
+    data object ComputerPicker : Overlay
     data object Login : Overlay
     data object Accounts : Overlay
     data object About : Overlay
@@ -108,6 +111,9 @@ data class LoginForm(
     val code: String = "",
     val sending: Boolean = false,
     val countdown: Int = 0,
+    val verificationUrl: String? = null,
+    val verificationProfile: String = "",
+    val resumeSubmit: Boolean = false,
     val submitting: Boolean = false
 )
 
@@ -117,6 +123,11 @@ data class UiState(
     val tasks: List<Task> = emptyList(),
     val pinnedIds: Set<String> = emptySet(),
     val hasDraftChat: Boolean = false,
+    val selectedDeviceId: String = "",
+    val selectedDeviceName: String = "",
+    val computers: List<WorkBuddyCloudClient.PairedComputer> = emptyList(),
+    val computersLoading: Boolean = false,
+    val computersError: String? = null,
     val connected: Boolean = false,
     val cloudError: String? = null,
     val loggedIn: Boolean = false,
@@ -185,6 +196,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun accountState() =
         UiState(
             onboardingCompleted = CloudSettings.isOnboardingCompleted(getApplication()),
+            selectedDeviceId = settings.selectedDeviceId,
+            selectedDeviceName = settings.selectedDeviceName,
             loggedIn = settings.isLoggedIn,
             nickname = settings.nickname,
             phone = settings.accountHint,
@@ -312,10 +325,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- 任务 ----------
 
+    fun openComputerPicker() {
+        _ui.update { it.copy(overlay = Overlay.ComputerPicker) }
+        loadComputers()
+    }
+
+    fun loadComputers() {
+        if (_ui.value.computersLoading) return
+        val origin = settings
+        _ui.update { it.copy(computersLoading = true, computersError = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { WorkBuddyCloudClient(origin).listComputers() } }
+            if (origin !== settings) return@launch
+            result.onSuccess { devices -> _ui.update { it.copy(computers = devices, computersLoading = false) } }
+                .onFailure { e -> _ui.update { it.copy(computersLoading = false, computersError = e.message ?: "电脑加载失败") } }
+        }
+    }
+
+    fun selectComputer(computer: WorkBuddyCloudClient.PairedComputer?) {
+        if (computer != null && !computer.remoteAllowed) { showToast("请在电脑 WorkBuddy 中开启远程访问"); return }
+        historyJob?.cancel()
+        (repo as? CloudTaskRepository)?.close()
+        settings.selectedDeviceId = computer?.id.orEmpty()
+        settings.selectedDeviceName = computer?.name.orEmpty()
+        repo = buildRepo()
+        bindRepo()
+        _ui.update { it.copy(overlay = null, selectedDeviceId = settings.selectedDeviceId,
+            selectedDeviceName = settings.selectedDeviceName, history = emptyList(), historyLoading = false,
+            artifactPreviews = emptyMap(), busy = false) }
+    }
+
     fun openNewChat() {
         if (!settings.isLoggedIn) { openLogin(); return }
+        if (settings.selectedDeviceId.isNotBlank()) {
+            showToast("电脑远程通道尚未接通，请切换云电脑后新建对话")
+            return
+        }
         settings.hasDraftChat = true
         _ui.update { it.copy(overlay = Overlay.NewChat, hasDraftChat = true) }
+        loadModels()
     }
 
     fun setDraft(text: String) = _ui.update { it.copy(draft = text) }
@@ -639,6 +687,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive && _ui.value.activeTaskId == id) {
                 if (foregroundNow) {
                     val synced = refreshHistoryOnce(id)
+                    if (!synced && settings.selectedDeviceId.isNotBlank()) break
                     retryDelay = if (synced) HISTORY_REFRESH_INTERVAL else (retryDelay * 2).coerceAtMost(30_000L)
                 }
                 delay(retryDelay)
@@ -825,7 +874,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openLogin() {
-        loginSettings = null
+        loginSettings = if (settings.isLoggedIn) accountStore.create() else null
         loginFlow = null
         countdownJob?.cancel()
         _ui.update {
@@ -862,7 +911,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             showToast(stringsOf(_ui.value.language).invalidPhone)
             return
         }
-        val flow = NativeLogin(loginSettings ?: settings).also { loginFlow = it }
+        val flow = loginFlow ?: NativeLogin(loginSettings ?: settings).also { loginFlow = it }
         _ui.update { it.copy(login = form.copy(sending = true, code = "")) }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { flow.sendCode(form.phone) } }
@@ -880,7 +929,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 .onFailure { e ->
-                    loginFlow = null
+                    if (e is NativeLogin.SecurityVerificationRequired) {
+                        _ui.update { it.copy(login = it.login.copy(sending = false, verificationUrl = e.pageUrl,
+                            verificationProfile = (loginSettings ?: settings).profileId, resumeSubmit = false)) }
+                        return@onFailure
+                    }
                     _ui.update { it.copy(login = it.login.copy(sending = false)) }
                     showToast(e.message ?: "验证码发送失败")
                 }
@@ -911,9 +964,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     applySignedIn(account)
                 }
                 .onFailure { e ->
+                    if (e is NativeLogin.SecurityVerificationRequired) {
+                        _ui.update { it.copy(login = it.login.copy(submitting = false, verificationUrl = e.pageUrl,
+                            verificationProfile = (loginSettings ?: settings).profileId, resumeSubmit = true)) }
+                        return@onFailure
+                    }
                     _ui.update { it.copy(login = it.login.copy(submitting = false)) }
                     showToast(e.message ?: "登录失败，请重试")
                 }
+        }
+    }
+
+    fun resumeSecurityVerification(completed: Boolean) {
+        val form = _ui.value.login
+        _ui.update { it.copy(login = it.login.copy(verificationUrl = null)) }
+        if (!completed) return
+        val flow = loginFlow ?: return
+        viewModelScope.launch {
+            val signedIn = withContext(Dispatchers.IO) { runCatching { flow.completeWebLogin(form.phone) }.getOrDefault(false) }
+            if (flow !== loginFlow) return@launch
+            if (signedIn) { loginFlow = null; applySignedIn(form.phone) }
+            else if (form.resumeSubmit) submitLogin() else sendLoginCode()
         }
     }
 
@@ -1083,6 +1154,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openCloudTools() = _ui.update { it.copy(overlay = Overlay.CloudTools) }
 
+    internal fun openAutomationEditor(entry: com.wear.wearbuddy.data.CloudEntry?) = _ui.update {
+        it.copy(overlay = Overlay.AutomationEditor(entry?.id, entry?.title.orEmpty(), entry?.configuration.orEmpty(), entry?.summary.orEmpty(),
+            it.overlay ?: Overlay.CloudTools))
+    }
+
+    internal suspend fun saveAutomation(id: String?, body: org.json.JSONObject) {
+        val origin = settings
+        cloudWrite.lock()
+        try {
+            withContext(Dispatchers.IO) { WorkBuddyCloudClient(origin).saveScheduledTask(id, body) }
+        } finally {
+            _cloudRevisions.update { it + (CloudTool.Automations to ((it[CloudTool.Automations] ?: 0) + 1)) }
+            cloudWrite.unlock()
+        }
+    }
+
     private val _cloudRevisions = MutableStateFlow<Map<CloudTool, Int>>(emptyMap())
     internal val cloudRevisions = _cloudRevisions.asStateFlow()
     private val cloudWrite = Mutex()
@@ -1095,6 +1182,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val parent = it.overlay as? CloudModule ?: return@update it
         it.copy(overlay = CloudModule(destination, parent, entry))
     }
+
+    internal suspend fun loadCloudEntryDetails(destination: CloudDestination, entry: CloudEntry) =
+        withContext(Dispatchers.IO) { WorkBuddyCloudClient(settings).cloudEntryDetails(destination, entry) }
 
     internal suspend fun loadCloudTool(destination: CloudDestination, cursor: String?, query: String) =
         withContext(Dispatchers.IO) { WorkBuddyCloudClient(settings).loadCloudPage(destination, cursor, query) }
@@ -1273,6 +1363,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
 /** 计算覆盖层页面的直接父级页面（手势返回栈与 closeOverlay 共用，避免返回瞬间露出底层会话页）。 */
 internal fun parentOverlayOf(overlay: Overlay, state: UiState): Overlay? = when (overlay) {
+    is Overlay.AutomationEditor -> overlay.returnTo
     is CloudModule -> overlay.returnTo
     Overlay.ModelPicker -> state.modelPickerReturnId?.let(Overlay::TaskDetail) ?: Overlay.NewChat
     is Overlay.Compose -> overlay.taskId?.let(Overlay::TaskDetail) ?: Overlay.NewChat

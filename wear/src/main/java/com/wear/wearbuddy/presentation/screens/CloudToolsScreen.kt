@@ -60,6 +60,9 @@ internal fun CloudTool.title(english: Boolean): String {
         CloudTool.Messages -> "消息中心" to "Messages"
         CloudTool.Automations -> "定时任务" to "Scheduled tasks"
         CloudTool.RunHistory -> "执行记录" to "Run history"
+        CloudTool.AllRunHistory -> "全部执行记录" to "All runs"
+        CloudTool.TaskShares -> "对话分享管理" to "Shared conversations"
+        CloudTool.SkillMarket -> "技能市场" to "Skill market"
         CloudTool.Plugins -> "已安装插件" to "Installed plugins"
         CloudTool.PluginMarket -> "插件市场" to "Plugin market"
         CloudTool.Experts -> "专家榜" to "Expert ranking"
@@ -93,14 +96,16 @@ private fun CloudCommand.label(english: Boolean): String {
         CloudCommand.Install -> "安装" to "Install"
         CloudCommand.Uninstall -> "卸载" to "Uninstall"
         CloudCommand.SwitchBuddy -> "切换 Buddy" to "Switch Buddy"
+        CloudCommand.ClaimTravel -> "领取旅行奖励" to "Claim travel reward"
     }
     return if (english) labels.second else labels.first
 }
 
 private val menu = listOf(
-    CloudTool.Messages, CloudTool.Automations, CloudTool.Experts,
+    CloudTool.Messages, CloudTool.Automations, CloudTool.AllRunHistory, CloudTool.Experts, CloudTool.SkillMarket, CloudTool.TaskShares,
     CloudTool.Skills, CloudTool.Plugins, CloudTool.PluginMarket, CloudTool.Connectors,
-    CloudTool.Contacts, CloudTool.Spaces, CloudTool.Documents, CloudTool.Shares, CloudTool.Agents, CloudTool.Credits
+    CloudTool.Contacts, CloudTool.Spaces, CloudTool.Documents, CloudTool.Shares, CloudTool.Agents, CloudTool.Credits,
+    CloudTool.Badges, CloudTool.Buddies, CloudTool.Travel, CloudTool.Streak
 )
 
 @Composable
@@ -141,12 +146,22 @@ internal fun CloudToolScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<CloudCommand?>(null) }
+    var detail by remember(selected?.id) { mutableStateOf(selected) }
+    var detailLoading by remember(selected?.id) { mutableStateOf(selected != null) }
+    LaunchedEffect(destination, selected?.id) {
+        if (selected == null) { detailLoading = false; return@LaunchedEffect }
+        try { detail = actions.loadCloudEntryDetails(destination, selected) }
+        catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { loadError = if (english) "Could not load details" else "详情加载失败，请返回重试" }
+        finally { detailLoading = false }
+    }
     val revisions by actions.cloudRevisions.collectAsState()
     val revision = revisions[tool]
     var appliedRevision by remember { mutableStateOf(revision) }
     val searchLabel = if (tool == CloudTool.Documents) {
         if (english) "Search documents" else "搜索文档"
-    } else if (english) "Search plugins" else "搜索插件"
+    } else if (tool == CloudTool.SkillMarket) { if (english) "Search skills" else "搜索技能" }
+    else if (english) "Search plugins" else "搜索插件"
 
     val textInput = rememberWearTextInput(searchLabel, onUnavailable = {
         actionMessage = if (english) "Text input is unavailable" else "此设备无法打开文字输入"
@@ -212,7 +227,18 @@ internal fun CloudToolScreen(
 
     CloudList(selected?.title ?: tool.title(english), modifier, onBack = actions::closeOverlay) {
         if (selected == null) {
-            if (tool == CloudTool.PluginMarket || tool == CloudTool.Documents) item {
+            item {
+                FilledTonalButton(onClick = { entries = emptyList(); cursor = null; version++ },
+                    enabled = !loading && !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (english) "Refresh" else "刷新")
+                }
+            }
+            if (tool == CloudTool.Automations) item {
+                Button(onClick = { actions.openAutomationEditor(null) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (english) "Create scheduled task" else "新建定时任务")
+                }
+            }
+            if (tool == CloudTool.PluginMarket || tool == CloudTool.Documents || tool == CloudTool.SkillMarket) item {
                 Button(onClick = textInput, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth()) {
                     Text(query.ifBlank { searchLabel }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -251,7 +277,7 @@ internal fun CloudToolScreen(
                 }
             }
         } else {
-            val details = listOf(selected.summary, selected.description).filter(String::isNotBlank)
+            val details = listOf(detail?.summary.orEmpty(), detail?.description.orEmpty()).filter(String::isNotBlank)
             items(details) { text ->
                 Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp))
             }
@@ -266,6 +292,10 @@ internal fun CloudToolScreen(
                     },
                     enabled = !loading && !busy && loadError == null, modifier = Modifier.fillMaxWidth()
                 ) { Text(command.label(english)) }
+            }
+            if (tool == CloudTool.Automations) item {
+                FilledTonalButton(onClick = { actions.openAutomationEditor(detail) }, enabled = !busy && !detailLoading && loadError == null,
+                    modifier = Modifier.fillMaxWidth()) { Text(if (english) "Edit task" else "编辑任务") }
             }
             val children = when (tool) {
                 CloudTool.Automations -> listOf(CloudTool.RunHistory)
@@ -288,11 +318,12 @@ internal fun CloudToolScreen(
                     } catch (_: IllegalArgumentException) {
                         actionMessage = if (english) "Open this file in Tencent Docs" else "请在腾讯文档打开此文件"
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Text(if (english) "Open document" else "打开文档") }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (tool == CloudTool.TaskShares) { if (english) "Open shared conversation" else "打开分享对话" }
+                    else if (english) "Open document" else "打开文档") }
             }
         }
 
-        if (loading || busy) item {
+        if (loading || busy || detailLoading) item {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(modifier = Modifier.size(28.dp))
             }

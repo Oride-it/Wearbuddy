@@ -14,8 +14,32 @@ class CloudSettings(context: Context, val profileId: String = AccountStore.activ
     private val prefs = context.applicationContext
         .getSharedPreferences(if (profileId == "legacy") "wearbuddy" else "wearbuddy_account_$profileId", Context.MODE_PRIVATE)
 
+    private val vault = SessionVault(profileId + ".tokens")
+    private var tokenData: org.json.JSONObject
+        get() = prefs.getString("session_tokens", null)?.let { raw ->
+            runCatching { org.json.JSONObject(vault.decrypt(raw)) }.getOrNull()
+        } ?: org.json.JSONObject()
+        set(value) { prefs.edit().putString("session_tokens", vault.encrypt(value.toString())).commit() }
+    val accessToken: String get() = tokenData.optString("access_token")
+    val refreshToken: String get() = tokenData.optString("refresh_token")
+    fun saveTokens(json: org.json.JSONObject) {
+        val previous = tokenData
+        val access = json.optString("access_token").ifBlank { json.optString("accessToken") }
+        require(access.isNotBlank()) { "业务令牌缺失" }
+        val refresh = json.optString("refresh_token").ifBlank { json.optString("refreshToken") }.ifBlank { previous.optString("refresh_token") }
+        tokenData = org.json.JSONObject().put("access_token", access).put("refresh_token", refresh)
+            .put("expires_at", System.currentTimeMillis() + json.optLong("expires_in", json.optLong("expiresIn", 3600)) * 1000)
+    }
+
     /** 浏览器式 cookie 罐：登录与云端接口共用，登录后长期存续。 */
     val cookies = CookieStore(context, if (profileId == "legacy") "wearbuddy" else "wearbuddy_account_$profileId")
+
+    var selectedDeviceId: String
+        get() = prefs.getString("device:${baseUrl}:${accountHint}", "").orEmpty()
+        set(value) = prefs.edit().putString("device:${baseUrl}:${accountHint}", value).apply()
+    var selectedDeviceName: String
+        get() = prefs.getString("device_name:${baseUrl}:${accountHint}", "").orEmpty()
+        set(value) = prefs.edit().putString("device_name:${baseUrl}:${accountHint}", value).apply()
 
     /** WorkBuddy 云上模式站点；登录页与 console 接口同在此域下。 */
     var baseUrl: String
@@ -38,7 +62,7 @@ class CloudSettings(context: Context, val profileId: String = AccountStore.activ
         set(value) = prefs.edit().putString(KEY_NICKNAME, value.trim()).apply()
 
     /** 已登录且本机确实还留着凭据，才算真正可用。 */
-    val isLoggedIn: Boolean get() = loggedIn && cookies.hasAny()
+    val isLoggedIn: Boolean get() = loggedIn && (cookies.hasAny() || accessToken.isNotBlank())
 
     /** 置顶按站点和账号隔离，仅保存在手表上。 */
     var pinnedSessions: Set<String>
@@ -117,6 +141,7 @@ class CloudSettings(context: Context, val profileId: String = AccountStore.activ
 
     fun signOut() {
         cookies.clear()
+        prefs.edit().remove("session_tokens").commit()
         prefs.edit()
             .putBoolean(KEY_LOGGED_IN, false)
             .putString(KEY_ACCOUNT, "")

@@ -153,7 +153,7 @@ private fun TaskConversation(
     val scrollTracker = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y != 0f) followLatest = false
+                if (source == NestedScrollSource.UserInput && available.y != 0f) { followLatest = false; controlsVisible = false }
                 return Offset.Zero
             }
 
@@ -183,15 +183,18 @@ private fun TaskConversation(
     val controlsGesture = Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var dragged = false
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes
                     .firstOrNull { it.id == down.id && it.pressed } ?: break
                 val drag = change.position - down.position
                 if (maxOf(abs(drag.x), abs(drag.y)) > viewConfiguration.touchSlop) {
-                    if (abs(drag.y) > abs(drag.x)) controlsVisible = drag.y > 0f
+                    dragged = true
+                    if (abs(drag.y) > abs(drag.x)) controlsVisible = false
                     break
                 }
             }
+            if (!dragged && !controlsVisible) controlsVisible = true
         }
     }
 
@@ -218,7 +221,7 @@ private fun TaskConversation(
                 .onPreRotaryScrollEvent { event ->
                     rotaryScrolling = true
                     followLatest = false
-                    if (event.verticalScrollPixels < 0f) controlsVisible = true
+                    if (event.verticalScrollPixels != 0f) controlsVisible = false
                     if (event.verticalScrollPixels > 0f && listState.canScrollForward) controlsVisible = false
                     false
                 }
@@ -270,7 +273,8 @@ private fun TaskConversation(
 
             if (state.historySyncFailed) item(key = "history-sync") {
                 FilledTonalButton(onClick = actions::retryHistory, modifier = Modifier.fillMaxWidth(),
-                    label = { Text(s.historyUnavailable) }, secondaryLabel = { Text(s.retry) })
+                    label = { Text(if (state.selectedDeviceId.isNotBlank()) "电脑对话需要独立远程通道，当前仅可查看列表" else s.historyUnavailable) },
+                    secondaryLabel = { Text(s.retry) })
             }
 
             task.error?.let { err ->
@@ -459,7 +463,8 @@ private fun TaskConversation(
                 onModelClick = actions::openModelPicker,
                 onOpenInput = { actions.openCompose(task.id) },
                 modifier = Modifier.padding(bottom = ChatControlsBottomInset),
-                enabled = !state.busy && (task.status != TaskStatus.WORKING || state.history.isNotEmpty())
+                enabled = !state.busy && !(state.selectedDeviceId.isNotBlank() && state.historySyncFailed) &&
+                    (task.status != TaskStatus.WORKING || state.history.isNotEmpty())
             )
         }
     }
@@ -476,7 +481,7 @@ private fun TaskConversation(
 internal fun NewChatScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
     val state by actions.ui.collectAsState()
     val s = LocalStrings.current
-    if (state.busy) {
+    if (state.modelsLoading) {
         ChatLoading(s.creatingChat, modifier)
         return
     }

@@ -1,5 +1,11 @@
 package com.wear.wearbuddy.presentation.screens
 
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -122,7 +128,7 @@ fun ComposeScreen(
     }
 
     if (state.busy) {
-        ChatLoading(if (taskId == null) s.creatingChat else s.sendingMessage, modifier)
+        ChatLoading(s.sendingMessage, modifier, expressive = false)
         return
     }
 
@@ -158,26 +164,27 @@ fun ComposeScreen(
             )
         ) {
             item {
-                Text(s.composeTitle, style = MaterialTheme.typography.titleMedium,
+                Text(s.composeTitle, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             }
 
             item(key = "attachment-actions") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ComposeTool(s.imageLabel, Modifier.weight(1f)) {
+                    ComposeTool(if (state.language == "zh") "文件" else "File", Icons.Rounded.AttachFile, Modifier.weight(1f)) {
+                        if (!pickerOpen) {
+                            pickerOpen = true
+                            haptic()
+                            fileLauncher.launch(Intent(context, FilePickerActivity::class.java).setType("*/*"))
+                        }
+                    }
+                    ComposeTool(s.imageLabel, Icons.Rounded.AddPhotoAlternate, Modifier.weight(1f)) {
                         if (pickerOpen) return@ComposeTool
                         pickerOpen = true
                         haptic()
                         imageLauncher.launch(Intent(context, FilePickerActivity::class.java)
                             .setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true))
                     }
-                    ComposeTool(if (state.language == "zh") "文件" else "File", Modifier.weight(1f)) {
-                        if (pickerOpen) return@ComposeTool
-                        pickerOpen = true
-                        haptic()
-                        fileLauncher.launch(Intent(context, FilePickerActivity::class.java).setType("*/*"))
-                    }
-                    ComposeTool(s.paste, Modifier.weight(1f)) {
+                    ComposeTool(s.paste, Icons.Rounded.ContentPaste, Modifier.weight(1f)) {
                         haptic()
                         val clip = clipboard.getText()?.toString().orEmpty()
                         if (clip.isNotEmpty()) setText(text + clip)
@@ -190,12 +197,13 @@ fun ComposeScreen(
                 Card(
                     onClick = { messageFocus.requestFocus(); keyboard?.show() },
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                    shape = RoundedCornerShape(28.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     Text(
                         s.messageLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(4.dp))
                     Box(Modifier.fillMaxWidth()) {
@@ -209,11 +217,11 @@ fun ComposeScreen(
                         BasicTextField(
                             value = text,
                             onValueChange = setText,
-                            minLines = 1,
+                            minLines = 3,
                             maxLines = 5,
                             textStyle = TextStyle(
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 14.sp
+                                fontSize = 16.sp
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             modifier = Modifier.fillMaxWidth().focusRequester(messageFocus)
@@ -233,25 +241,31 @@ fun ComposeScreen(
 }
 
 @Composable
-internal fun ChatLoading(label: String, modifier: Modifier = Modifier) {
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+internal fun ChatLoading(label: String, modifier: Modifier = Modifier, expressive: Boolean = true) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            CircularProgressIndicator(Modifier.size(40.dp))
+            if (expressive) androidx.compose.material3.LoadingIndicator(
+                modifier = Modifier.size(52.dp), color = MaterialTheme.colorScheme.primary
+            ) else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }
     }
 }
 
 @Composable
-private fun ComposeTool(label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun ComposeTool(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     FilledTonalButton(
-        onClick = onClick, modifier = modifier.height(40.dp),
-        contentPadding = PaddingValues(horizontal = 2.dp), shape = CircleShape
+        onClick = onClick, modifier = modifier.height(48.dp),
+        contentPadding = PaddingValues(horizontal = 2.dp), shape = RoundedCornerShape(17.dp)
     ) {
-        Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+            Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

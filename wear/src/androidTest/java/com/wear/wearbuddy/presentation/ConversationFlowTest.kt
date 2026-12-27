@@ -54,7 +54,7 @@ class ConversationFlowTest {
                 .performSemanticsAction(SemanticsActions.OnClick) { it() }
             compose.waitUntil(5000) { vm.ui.value.overlay == Overlay.Compose(null) }
             compose.waitUntil(5000) { compose.onAllNodesWithText("粘贴").fetchSemanticsNodes().isNotEmpty() }
-            for (label in listOf("图片", "文件", "粘贴")) compose.onNodeWithText(label).assertIsDisplayed()
+            for (label in listOf("文件", "图片", "粘贴")) compose.onNodeWithText(label).assertIsDisplayed()
             compose.onAllNodes(hasScrollAction() and hasAnyDescendant(hasText("粘贴"))).onLast().performTouchInput { swipeUp() }
             compose.onNodeWithText("语音输入").assertDoesNotExist()
             compose.onNodeWithText("换行").assertDoesNotExist()
@@ -153,6 +153,7 @@ class ConversationFlowTest {
             }
             reader.assertIsDisplayed()
             assertEquals(top, reader.getUnclippedBoundsInRoot().top)
+            list.performTouchInput { click(center) }
             compose.onNodeWithContentDescription("回到最新消息").performClick()
             compose.onNodeWithText("最新消息").assertIsDisplayed()
             compose.onNodeWithContentDescription("回到最新消息").assertIsNotEnabled()
@@ -166,6 +167,7 @@ class ConversationFlowTest {
             assertTrue(latestMessageIndex >= 0)
             assertTrue(indexForKey("artifact:artifact:report") > indexForKey("latest-message"))
             list.performScrollToIndex(indexForKey("browse-workspace"))
+            list.performTouchInput { click(center) }
             compose.onNodeWithContentDescription("回到最新消息").performClick()
             compose.onNodeWithText("最新消息").assertIsDisplayed()
             compose.onNodeWithContentDescription("选择模型").assertIsDisplayed()
@@ -174,6 +176,8 @@ class ConversationFlowTest {
             compose.onNodeWithContentDescription("回到最新消息").assertDoesNotExist()
             compose.onNodeWithContentDescription(stringsOf("zh").composeTitle).assertDoesNotExist()
             list.performTouchInput { swipeDown(startY = height * .25f, endY = height * .75f) }
+            compose.onNodeWithContentDescription("选择模型").assertDoesNotExist()
+            list.performTouchInput { click(center) }
             compose.onNodeWithContentDescription("选择模型").assertIsDisplayed()
         } finally { compose.runOnIdle { owner.clear() } }
     }

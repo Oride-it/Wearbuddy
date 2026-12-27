@@ -5,6 +5,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AccountIsolationTest {
+    @Test fun credentialsMigrateToKeystoreAndLogoutErasesThem() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val profile = "vault-test-" + java.util.UUID.randomUUID()
+        val name = "wearbuddy_account_$profile"
+        val prefs = context.getSharedPreferences(name, 0)
+        try {
+            prefs.edit().putString("cookies", """[{"n":"session","v":"private-value","p":"/","e":0}]""").commit()
+            val settings = CloudSettings(context, profile)
+            assertEquals("session=private-value", settings.cookies.header("https://www.workbuddy.cn/console/accounts"))
+            assertFalse(prefs.contains("cookies"))
+            assertFalse(prefs.getString("cookies_encrypted", "")!!.contains("private-value"))
+            settings.saveTokens(org.json.JSONObject().put("access_token", "private-access").put("refresh_token", "private-refresh"))
+            settings.saveSession("13800000000")
+            assertEquals("private-access", CloudSettings(context, profile).accessToken)
+            assertFalse(prefs.getString("session_tokens", "")!!.contains("private-access"))
+            settings.signOut()
+            val restored = CloudSettings(context, profile)
+            assertFalse(restored.isLoggedIn)
+            assertFalse(restored.cookies.hasAny())
+            assertEquals("", restored.refreshToken)
+        } finally { context.deleteSharedPreferences(name) }
+    }
+
     @Test fun pendingAccountDoesNotReplaceActiveAndSwitchingKeepsCookiesIsolated() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val registry = context.getSharedPreferences("wearbuddy_accounts", 0)

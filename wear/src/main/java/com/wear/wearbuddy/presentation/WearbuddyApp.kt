@@ -153,6 +153,9 @@ private fun OverlayScreen(overlay: Overlay, depth: Int, active: Boolean, onSwipe
         CompositionLocalProvider(LocalScreenIsActive provides (active && LocalScreenIsActive.current)) {
             Box(layer) {
                 when (overlay) {
+                    is Overlay.AutomationEditor -> com.wear.wearbuddy.presentation.screens.AutomationEditorScreen(viewModel,
+                        overlay.id?.let { com.wear.wearbuddy.data.CloudEntry(it, overlay.title, overlay.summary, configuration = overlay.configuration) }, edgeModifier)
+                    Overlay.ComputerPicker -> com.wear.wearbuddy.presentation.screens.ComputerPickerScreen(viewModel, edgeModifier)
                     Overlay.NewChat -> com.wear.wearbuddy.presentation.screens.NewChatScreen(viewModel, edgeModifier)
                     is Overlay.TaskDetail -> TaskDetailScreen(viewModel, edgeModifier)
                     is Overlay.Compose -> ComposeScreen(viewModel, overlay.taskId, edgeModifier)

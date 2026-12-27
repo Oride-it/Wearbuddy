@@ -85,6 +85,15 @@ fun LoginScreen(
     val state by actions.ui.collectAsState()
     val s = LocalStrings.current
     val form = state.login
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val verification = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result -> actions.resumeSecurityVerification(result.resultCode == android.app.Activity.RESULT_OK) }
+    LaunchedEffect(form.verificationUrl) {
+        form.verificationUrl?.let { url -> verification.launch(android.content.Intent(context,
+            com.wear.wearbuddy.presentation.SecurityVerificationActivity::class.java)
+            .putExtra("url", url).putExtra("profile", form.verificationProfile)) }
+    }
     val edgeOpacity by animateFloatAsState(if (state.toast == null) 1f else 0f, label = "Login action")
     val haptic = rememberClickHaptic()
     var editing by rememberSaveable { mutableStateOf<EditingField?>(null) }

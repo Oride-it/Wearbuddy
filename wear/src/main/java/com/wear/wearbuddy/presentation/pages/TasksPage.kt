@@ -1,5 +1,6 @@
 package com.wear.wearbuddy.presentation.pages
 
+import com.wear.wearbuddy.presentation.watchItemScale
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,11 +14,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -100,6 +103,7 @@ fun TasksPage(actions: AppViewModel, modifier: Modifier = Modifier) {
     Box(modifier = modifier.fillMaxSize()) {
         ConversationList(
             state = state,
+            onChooseComputer = actions::openComputerPicker,
             onNew = actions::openNewChat,
             onOpen = actions::openTask,
             onLongPressTask = { task -> selectedTaskId = task.id }
@@ -182,6 +186,7 @@ fun TasksPage(actions: AppViewModel, modifier: Modifier = Modifier) {
 @Composable
 internal fun ConversationList(
     state: UiState,
+    onChooseComputer: () -> Unit = {},
     onNew: () -> Unit,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -203,12 +208,18 @@ internal fun ConversationList(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = padding + PaddingValues(start = 12.dp, end = 12.dp, top = 26.dp, bottom = 40.dp)
         ) {
-            item(key = "header") {
-                ListHeader(
-                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
-                    transformation = SurfaceTransformation(transformation),
+            item(key = "computer") {
+                androidx.wear.compose.material3.FilledTonalButton(
+                    onClick = onChooseComputer,
+                    modifier = Modifier.fillMaxWidth().height(32.dp).watchItemScale(this),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                 ) {
-                    Text(s.tabTasks, color = Color.White)
+                    Text(state.selectedDeviceName.ifBlank { if (state.language == "zh") "云电脑" else "Cloud" },
+                        style = MaterialTheme.typography.labelMedium, modifier = Modifier.fillMaxWidth(),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             item(key = "new") {
@@ -308,6 +319,7 @@ private fun SessionCapsuleMenu(
             }
             item(key = "pin") {
                 CapsuleMenuAction(
+                    modifier = Modifier.watchItemScale(this),
                     icon = Icons.Rounded.PushPin,
                     label = if (pinned) s.unpinSession else s.pinSession,
                     enabled = !busy,
@@ -316,6 +328,7 @@ private fun SessionCapsuleMenu(
             }
             item(key = "share") {
                 CapsuleMenuAction(
+                    modifier = Modifier.watchItemScale(this),
                     icon = Icons.Rounded.Share,
                     label = s.shareSession,
                     enabled = !busy,
@@ -324,6 +337,7 @@ private fun SessionCapsuleMenu(
             }
             item(key = "rename") {
                 CapsuleMenuAction(
+                    modifier = Modifier.watchItemScale(this),
                     icon = Icons.Rounded.Edit,
                     label = s.renameSessionLabel,
                     enabled = !busy,
@@ -332,6 +346,7 @@ private fun SessionCapsuleMenu(
             }
             item(key = "archive") {
                 CapsuleMenuAction(
+                    modifier = Modifier.watchItemScale(this),
                     icon = Icons.Rounded.Archive,
                     label = s.archiveSession,
                     enabled = !busy,
@@ -340,6 +355,7 @@ private fun SessionCapsuleMenu(
             }
             item(key = "copy") {
                 CapsuleMenuAction(
+                    modifier = Modifier.watchItemScale(this),
                     icon = Icons.Rounded.ContentCopy,
                     label = s.copyTextLabel,
                     enabled = true,
@@ -351,6 +367,7 @@ private fun SessionCapsuleMenu(
             }
             item(key = "delete") {
                 CapsuleMenuAction(
+                    modifier = Modifier.watchItemScale(this),
                     icon = Icons.Rounded.Delete,
                     label = s.deleteSession,
                     enabled = !busy,
@@ -364,6 +381,7 @@ private fun SessionCapsuleMenu(
 
 @Composable
 private fun CapsuleMenuAction(
+    modifier: Modifier = Modifier,
     icon: ImageVector,
     label: String,
     enabled: Boolean,
@@ -384,7 +402,7 @@ private fun CapsuleMenuAction(
         enabled = enabled,
         shape = CircleShape,
         colors = colors,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         transformation = null
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
