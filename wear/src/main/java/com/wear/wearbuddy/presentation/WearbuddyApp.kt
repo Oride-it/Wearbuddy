@@ -13,6 +13,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -100,14 +101,16 @@ fun WearbuddyApp(viewModel: AppViewModel, updateModel: com.wear.wearbuddy.vm.Upd
                                     }
                                 }
                                 CompositionLocalProvider(LocalScreenIsActive provides (currentOverlay == null)) {
-                                    HorizontalPagerScaffold(pagerState = pagerState) {
-                                        HorizontalPager(state = pagerState) { page ->
-                                            when (page) {
-                                                0 -> TasksPage(actions = viewModel)
-                                                else -> SettingsPage(
-                                                    actions = viewModel,
-                                                    onCheckUpdate = { updateModel?.check(true) }
-                                                )
+                                    Box(Modifier.fillMaxSize().alpha(if (currentOverlay == null) 1f else 0f)) {
+                                        HorizontalPagerScaffold(pagerState = pagerState) {
+                                            HorizontalPager(state = pagerState) { page ->
+                                                when (page) {
+                                                    0 -> TasksPage(actions = viewModel)
+                                                    else -> SettingsPage(
+                                                        actions = viewModel,
+                                                        onCheckUpdate = { updateModel?.check(true) }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -149,7 +152,7 @@ private fun OverlayScreen(overlay: Overlay, depth: Int, active: Boolean, onSwipe
     SwipeToDismissBox(state = dismissState, modifier = Modifier.zIndex(1f + depth), userSwipeEnabled = active) { isBackground ->
         if (isBackground) return@SwipeToDismissBox
         val visible = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        val layer = if (active) visible else visible.semantics { hideFromAccessibility() }
+        val layer = if (active) visible else visible.alpha(0f).semantics { hideFromAccessibility() }
         CompositionLocalProvider(LocalScreenIsActive provides (active && LocalScreenIsActive.current)) {
             Box(layer) {
                 when (overlay) {
