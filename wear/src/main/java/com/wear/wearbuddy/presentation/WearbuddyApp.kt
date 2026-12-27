@@ -1,6 +1,8 @@
 package com.wear.wearbuddy.presentation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +15,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -101,16 +102,14 @@ fun WearbuddyApp(viewModel: AppViewModel, updateModel: com.wear.wearbuddy.vm.Upd
                                     }
                                 }
                                 CompositionLocalProvider(LocalScreenIsActive provides (currentOverlay == null)) {
-                                    Box(Modifier.fillMaxSize().alpha(if (currentOverlay == null) 1f else 0f)) {
-                                        HorizontalPagerScaffold(pagerState = pagerState) {
-                                            HorizontalPager(state = pagerState) { page ->
-                                                when (page) {
-                                                    0 -> TasksPage(actions = viewModel)
-                                                    else -> SettingsPage(
-                                                        actions = viewModel,
-                                                        onCheckUpdate = { updateModel?.check(true) }
-                                                    )
-                                                }
+                                    HorizontalPagerScaffold(pagerState = pagerState) {
+                                        HorizontalPager(state = pagerState) { page ->
+                                            when (page) {
+                                                0 -> TasksPage(actions = viewModel)
+                                                else -> SettingsPage(
+                                                    actions = viewModel,
+                                                    onCheckUpdate = { updateModel?.check(true) }
+                                                )
                                             }
                                         }
                                     }
@@ -143,16 +142,31 @@ fun WearbuddyApp(viewModel: AppViewModel, updateModel: com.wear.wearbuddy.vm.Upd
 /** 覆盖层容器：只有从左边缘起的右滑才会返回，页面中间的横滑不再触发返回。 */
 @Composable
 private fun OverlayScreen(overlay: Overlay, depth: Int, active: Boolean, onSwipedAway: () -> Unit, viewModel: AppViewModel) {
+    if (overlay == Overlay.NewChat) {
+        val edgeBack = Modifier.pointerInput(active) {
+            var fromEdge = false
+            var distance = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { position -> fromEdge = active && position.x < size.width * .15f; distance = 0f },
+                onDragEnd = { if (fromEdge && distance > size.width * .25f) onSwipedAway() },
+                onHorizontalDrag = { change, delta -> if (fromEdge) { distance += delta; change.consume() } }
+            )
+        }
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).zIndex(1f + depth)) {
+            com.wear.wearbuddy.presentation.screens.NewChatScreen(viewModel, edgeBack)
+        }
+        return
+    }
     val dismissState = rememberSwipeToDismissBoxState()
     val edgeModifier = if (active) Modifier.edgeSwipeToDismiss(dismissState) else Modifier
     LaunchedEffect(active, dismissState.currentValue) {
         if (active && dismissState.currentValue == SwipeToDismissValue.Dismissed) onSwipedAway()
     }
 
-    SwipeToDismissBox(state = dismissState, modifier = Modifier.zIndex(1f + depth), userSwipeEnabled = active) { isBackground ->
+    SwipeToDismissBox(state = dismissState, modifier = Modifier.fillMaxSize().zIndex(1f + depth), userSwipeEnabled = active) { isBackground ->
         if (isBackground) return@SwipeToDismissBox
         val visible = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        val layer = if (active) visible else visible.alpha(0f).semantics { hideFromAccessibility() }
+        val layer = if (active) visible else visible.semantics { hideFromAccessibility() }
         CompositionLocalProvider(LocalScreenIsActive provides (active && LocalScreenIsActive.current)) {
             Box(layer) {
                 when (overlay) {
