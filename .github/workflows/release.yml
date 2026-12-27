@@ -7,7 +7,7 @@ on:
       tag:
         description: 'Existing release tag to build and verify'
         required: true
-        default: 'v1.0.21'
+        default: 'v1.0.22'
         type: string
 permissions:
   contents: write

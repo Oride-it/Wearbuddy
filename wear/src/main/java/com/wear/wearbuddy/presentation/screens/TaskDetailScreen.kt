@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -485,18 +486,23 @@ internal fun NewChatScreen(actions: AppViewModel, modifier: Modifier = Modifier)
         ChatLoading(s.creatingChat, modifier)
         return
     }
-    Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                ListHeader { Text(s.newChat) }
-                Text(s.startChat, style = MaterialTheme.typography.bodySmall)
+    ScreenScaffold(
+        scrollState = androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState(),
+        modifier = modifier, contentPadding = PaddingValues(0.dp)
+    ) { _ ->
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ListHeader { Text(s.newChat) }
+                    Text(s.startChat, style = MaterialTheme.typography.bodySmall)
+                }
             }
+            InputBar(
+                onModelClick = actions::openModelPicker,
+                onOpenInput = { actions.openCompose(null) },
+                modifier = Modifier.padding(bottom = ChatControlsBottomInset),
+                enabled = !state.busy
+            )
         }
-        InputBar(
-            onModelClick = actions::openModelPicker,
-            onOpenInput = { actions.openCompose(null) },
-            modifier = Modifier.padding(bottom = ChatControlsBottomInset),
-            enabled = !state.busy
-        )
     }
 }

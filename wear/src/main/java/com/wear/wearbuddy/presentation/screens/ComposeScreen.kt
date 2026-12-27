@@ -12,6 +12,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -243,15 +244,18 @@ fun ComposeScreen(
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 internal fun ChatLoading(label: String, modifier: Modifier = Modifier, expressive: Boolean = true) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (expressive) androidx.compose.material3.LoadingIndicator(
-                modifier = Modifier.size(52.dp), color = MaterialTheme.colorScheme.primary
-            ) else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    ScreenScaffold(scrollState = rememberTransformingLazyColumnState(), modifier = modifier,
+        contentPadding = PaddingValues(0.dp)) { _ ->
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (expressive) androidx.compose.material3.LoadingIndicator(
+                    modifier = Modifier.size(52.dp), color = MaterialTheme.colorScheme.primary
+                ) else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            }
         }
     }
 }
