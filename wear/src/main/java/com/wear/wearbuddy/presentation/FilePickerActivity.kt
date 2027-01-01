@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation
 
+import com.wear.wearbuddy.presentation.AdaptiveCircularProgressIndicator as CircularProgressIndicator
+
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -82,7 +84,9 @@ class FilePickerActivity : ComponentActivity() {
         val imagesOnly = intent.type == "image/*"
         val allowMultiple = imagesOnly && intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
         setContent {
-            WearbuddyTheme(themeColor = settings.themeColor, fontScale = settings.fontScale) {
+            WearbuddyTheme(themeColor = settings.themeColor, fontScale = settings.fontScale,
+                reduceMotion = com.wear.wearbuddy.data.HarmonySettings(this).read().motionReduced ||
+                    androidx.wear.compose.foundation.LocalReduceMotion.current) {
                 CompositionLocalProvider(
                     LocalStrings provides stringsOf(settings.language),
                     LocalHapticsEnabled provides settings.hapticsEnabled

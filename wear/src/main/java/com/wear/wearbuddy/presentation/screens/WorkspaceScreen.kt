@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.screens
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +24,6 @@ import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,7 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
-import androidx.wear.compose.material3.CircularProgressIndicator
+import com.wear.wearbuddy.presentation.AdaptiveCircularProgressIndicator as CircularProgressIndicator
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
@@ -56,7 +57,7 @@ import com.wear.wearbuddy.vm.artifactPreviewKey
  */
 @Composable
 fun WorkspaceScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val ws = state.workspace ?: return
     val s = LocalStrings.current
     val haptic = rememberClickHaptic()

@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.screens
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInVertically
@@ -64,7 +66,7 @@ import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
-import androidx.wear.compose.material3.CircularProgressIndicator
+import com.wear.wearbuddy.presentation.AdaptiveCircularProgressIndicator as CircularProgressIndicator
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
@@ -80,7 +82,6 @@ import com.wear.wearbuddy.presentation.MessageBubble
 import com.wear.wearbuddy.presentation.rememberClickHaptic
 import com.wear.wearbuddy.presentation.statusLabelOf
 import com.wear.wearbuddy.vm.AppViewModel
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import kotlin.math.abs
 
@@ -98,7 +99,7 @@ fun TaskDetailScreen(
     actions: AppViewModel,
     modifier: Modifier = Modifier
 ) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     TaskDetailContent(state, actions, modifier)
 }
 
@@ -148,7 +149,8 @@ private fun TaskConversation(
     var followLatest by remember { mutableStateOf(true) }
     var rotaryScrolling by remember { mutableStateOf(false) }
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
-    val controlsFade by animateFloatAsState(if (controlsVisible) 1f else 0f, label = "Chat controls scrim")
+    val controlsFade by animateFloatAsState(if (controlsVisible) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "Chat controls scrim")
     var askDialogVisible by remember(ask) { mutableStateOf(ask != null) }
     var artifactsExpanded by rememberSaveable { mutableStateOf(false) }
     val scrollTracker = remember {
@@ -238,6 +240,7 @@ private fun TaskConversation(
         ) {
             // 状态头
             item(key = "header") {
+                Column {
                 TitleCard(
                     onClick = {},
                     onLongClick = { copy(task.title) },
@@ -270,6 +273,13 @@ private fun TaskConversation(
                     modifier = Modifier.fillMaxWidth(),
                     transformation = null
                 )
+                if (task.status != TaskStatus.WORKING && task.status != TaskStatus.BLOCKED) {
+                    FilledTonalButton(onClick = actions::retryHistory, enabled = !state.historyRefreshing,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(if (state.language == "en") "Refresh from cloud" else "刷新云端内容") },
+                        secondaryLabel = { Text(if (state.language == "en") "Download the complete history again" else "重新下载完整历史") })
+                }
+                }
             }
 
             if (state.historySyncFailed) item(key = "history-sync") {
@@ -319,8 +329,10 @@ private fun TaskConversation(
                     )
                 }
             } else {
-                itemsIndexed(state.history, key = { index, _ -> "message:$index" }) { _, message ->
-                    MessageBubble(message, readImage = { actions.readChatImage(it, task.id) })
+                itemsIndexed(state.history, key = { index, _ -> "message:$index" }) { index, message ->
+                    MessageBubble(message, streamingPlainText = state.harmony.enabled && state.harmony.simpleStreaming &&
+                        task.status == TaskStatus.WORKING && index == state.history.lastIndex,
+                        readImage = { actions.readChatImage(it, task.id) })
                 }
                 // 追问等待云端回复
                 if (showPendingReply) {
@@ -452,8 +464,8 @@ private fun TaskConversation(
         AnimatedVisibility(
             visible = controlsVisible,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it }
+            enter = slideInVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+            exit = slideOutVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) { it }
         ) {
             InputBar(
                 onJumpToLatest = {
@@ -480,7 +492,7 @@ private fun TaskConversation(
 
 @Composable
 internal fun NewChatScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val s = LocalStrings.current
     if (state.modelsLoading) {
         ChatLoading(s.creatingChat, modifier)

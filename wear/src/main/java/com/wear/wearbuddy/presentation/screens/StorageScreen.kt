@@ -47,7 +47,7 @@ fun StorageScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     val listState = rememberTransformingLazyColumnState()
     val haptic = rememberClickHaptic()
     var cacheBytes by remember { mutableStateOf(dirSize(context.cacheDir)) }
-    var dataBytes by remember { mutableStateOf(dirSize(context.filesDir)) }
+    var dataBytes by remember { mutableStateOf(dirSize(context.filesDir) + dirSize(context.noBackupFilesDir)) }
     var confirming by remember { mutableStateOf(false) }
 
     ScreenScaffold(
@@ -121,7 +121,7 @@ fun StorageScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
                     onClick = {
                         haptic()
                         cacheBytes = dirSize(context.cacheDir)
-                        dataBytes = dirSize(context.filesDir)
+                        dataBytes = dirSize(context.filesDir) + dirSize(context.noBackupFilesDir)
                     },
                     modifier = Modifier
                         .fillMaxWidth()

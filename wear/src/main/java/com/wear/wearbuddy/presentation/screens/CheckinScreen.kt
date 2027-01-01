@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.screens
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -10,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -35,7 +36,7 @@ import com.wear.wearbuddy.vm.AppViewModel
 /** 每日签到（覆盖页）：显示签到状态并领取当日积分。 */
 @Composable
 fun CheckinScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val s = LocalStrings.current
     val listState = rememberTransformingLazyColumnState()
     val haptic = rememberClickHaptic()

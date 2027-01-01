@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.screens
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -54,7 +55,7 @@ import kotlinx.coroutines.withContext
 /** 产物中心（覆盖页）：汇总所有任务产出的文件，可直接预览或重新下载。 */
 @Composable
 fun ArtifactsScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val s = LocalStrings.current
     val listState = rememberTransformingLazyColumnState()
 

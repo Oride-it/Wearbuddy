@@ -77,14 +77,17 @@ fun WearbuddyApp(viewModel: AppViewModel, updateModel: com.wear.wearbuddy.vm.Upd
     val fontScale by rememberStateOf(ui) { it.fontScale }
     val hapticsEnabled by rememberStateOf(ui) { it.hapticsEnabled }
     val toast by rememberStateOf(ui) { it.toast }
+    val harmony by rememberStateOf(ui) { it.harmony }
+    val reduceMotion = harmony.motionReduced || androidx.wear.compose.foundation.LocalReduceMotion.current
 
     CompositionLocalProvider(
         LocalStrings provides stringsOf(language),
         LocalHapticsEnabled provides hapticsEnabled,
-        LocalRoundToast provides viewModel::showToast
+        LocalRoundToast provides viewModel::showToast,
+        LocalHarmonyAdaptationEnabled provides harmony.enabled
     ) {
-        WearbuddyTheme(themeColor = themeColor, fontScale = fontScale) {
-            RoundToastHost(toast) {
+        WearbuddyTheme(themeColor = themeColor, fontScale = fontScale, reduceMotion = reduceMotion) {
+            RoundToastHost(toast, blurEnabled = !(harmony.enabled && harmony.disableBlur)) {
                 AppScaffold {
                     when {
                         !onboardingCompleted -> {
@@ -102,7 +105,8 @@ fun WearbuddyApp(viewModel: AppViewModel, updateModel: com.wear.wearbuddy.vm.Upd
                             Box(Modifier.fillMaxSize()) {
                                 BackHandler(enabled = currentOverlay == null && pagerState.currentPage > 0) {
                                     scope.launch {
-                                        pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                        if (reduceMotion) pagerState.scrollToPage(pagerState.currentPage - 1)
+                                        else pagerState.animateScrollToPage(pagerState.currentPage - 1)
                                     }
                                 }
                                 CompositionLocalProvider(LocalScreenIsActive provides (currentOverlay == null)) {
@@ -193,6 +197,7 @@ private fun OverlayScreen(overlay: Overlay, depth: Int, active: Boolean, onSwipe
                     Overlay.Accounts -> com.wear.wearbuddy.presentation.screens.AccountsScreen(viewModel, edgeModifier)
                     Overlay.About -> AboutScreen(onBack = viewModel::closeOverlay, modifier = edgeModifier)
                     Overlay.Storage -> StorageScreen(onBack = viewModel::closeOverlay, modifier = edgeModifier)
+                    Overlay.Harmony -> com.wear.wearbuddy.presentation.screens.HarmonyScreen(viewModel, edgeModifier)
                     Overlay.Artifacts -> ArtifactsScreen(viewModel, edgeModifier)
                     Overlay.Sessions -> SessionsScreen(viewModel, edgeModifier)
                     Overlay.Agents -> AgentsScreen(viewModel, edgeModifier)

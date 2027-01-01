@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
-import androidx.wear.compose.material3.CircularProgressIndicator
+import com.wear.wearbuddy.presentation.AdaptiveCircularProgressIndicator as CircularProgressIndicator
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.FilledTonalIconButton
 import androidx.wear.compose.material3.Icon
@@ -350,6 +350,7 @@ fun FieldInput(
 fun MessageBubble(
     message: ChatMessage,
     modifier: Modifier = Modifier,
+    streamingPlainText: Boolean = false,
     readImage: (suspend (com.wear.wearbuddy.data.Artifact) -> ByteArray)? = null
 ) {
     val copy = rememberCopyText()
@@ -360,7 +361,7 @@ fun MessageBubble(
             val own = message.role == ChatRole.USER
             var expanded by rememberSaveable { mutableStateOf(false) }
             var overflow by remember(message.text) { mutableStateOf(false) }
-            val rich = remember(message.text) { message.text.any { it in "*`~#>|_[" } }
+            val rich = remember(message.text, streamingPlainText) { !streamingPlainText && message.text.any { it in "*`~#>|_[" } }
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = if (own) Alignment.End else Alignment.Start,
@@ -382,12 +383,12 @@ fun MessageBubble(
                             )
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        if (expanded) {
+                        if (expanded && !streamingPlainText) {
                             MarkdownText(message.text)
                         } else {
                             Text(
                                 message.text, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface, maxLines = 3,
+                                color = MaterialTheme.colorScheme.onSurface, maxLines = if (expanded) Int.MAX_VALUE else 3,
                                 overflow = TextOverflow.Ellipsis,
                                 onTextLayout = { overflow = it.hasVisualOverflow }
                             )
@@ -488,7 +489,8 @@ private fun ThoughtCard(
         expanded -> 0.07f
         else -> 0f
     }
-    val background by animateColorAsState(Color.White.copy(alpha = highlight).compositeOver(surface))
+    val background by animateColorAsState(Color.White.copy(alpha = highlight).compositeOver(surface),
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec())
     Column(
         modifier
             .fillMaxWidth()

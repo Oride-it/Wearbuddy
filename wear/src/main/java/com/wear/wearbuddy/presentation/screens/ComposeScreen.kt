@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.screens
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.AttachFile
@@ -30,7 +32,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +59,7 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.Card
-import androidx.wear.compose.material3.CircularProgressIndicator
+import com.wear.wearbuddy.presentation.AdaptiveCircularProgressIndicator as CircularProgressIndicator
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
@@ -82,7 +83,7 @@ fun ComposeScreen(
     modifier: Modifier = Modifier
 ) {
     val s = LocalStrings.current
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptic = rememberClickHaptic()
@@ -97,8 +98,11 @@ fun ComposeScreen(
         save = { list: List<PendingAttachment> -> list.flatMap { listOf(it.name, it.uri, it.mimeType) } },
         restore = { list -> list.chunked(3).map { PendingAttachment(it[0], it[1], it[2]) } }
     )) { mutableStateOf(emptyList<PendingAttachment>()) }
+    val reduceMotion = androidx.wear.compose.foundation.LocalReduceMotion.current
     LaunchedEffect(attachments.size) {
-        if (attachments.isNotEmpty()) listState.animateScrollToItem(3)
+        if (attachments.isNotEmpty()) {
+            if (reduceMotion) listState.scrollToItem(3) else listState.animateScrollToItem(3)
+        }
     }
 
     fun addAttachment(uri: Uri, fallbackMime: String) {

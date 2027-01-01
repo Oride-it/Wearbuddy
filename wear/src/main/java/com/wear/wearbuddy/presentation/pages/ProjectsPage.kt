@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.pages
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,7 +41,6 @@ import com.wear.wearbuddy.presentation.EmptyHint
 import com.wear.wearbuddy.presentation.LocalStrings
 import com.wear.wearbuddy.presentation.rememberClickHaptic
 import com.wear.wearbuddy.vm.AppViewModel
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 
 /**
@@ -51,7 +52,7 @@ fun ProjectsPage(
     actions: AppViewModel,
     modifier: Modifier = Modifier
 ) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val s = LocalStrings.current
     val listState = rememberTransformingLazyColumnState()
     val haptic = rememberClickHaptic()

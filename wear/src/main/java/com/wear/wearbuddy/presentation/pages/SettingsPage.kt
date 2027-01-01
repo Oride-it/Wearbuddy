@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.pages
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,7 +70,7 @@ import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import com.wear.wearbuddy.presentation.ProfileAvatar
 import com.wear.wearbuddy.presentation.plus
-import androidx.wear.compose.material3.CircularProgressIndicator
+import com.wear.wearbuddy.presentation.AdaptiveCircularProgressIndicator as CircularProgressIndicator
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.LinearProgressIndicator
@@ -87,7 +89,6 @@ import com.wear.wearbuddy.presentation.maskPhone
 import com.wear.wearbuddy.presentation.rememberClickHaptic
 import com.wear.wearbuddy.vm.AppViewModel
 import com.wear.wearbuddy.vm.UiState
-import androidx.compose.runtime.collectAsState
 
 /** 我的（设置）。登录、资料、版本、积分、偏好设置、关于。 */
 @Composable
@@ -96,7 +97,7 @@ fun SettingsPage(
     modifier: Modifier = Modifier,
     onCheckUpdate: () -> Unit = {}
 ) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     key(state.phone) {
         LaunchedEffect(state.loggedIn) { if (state.loggedIn) actions.loadCheckinIfNeeded() }
         SettingsContent(state, actions, modifier, onCheckUpdate)
@@ -219,6 +220,16 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
                         label = { Text(s.hapticsSetting) }
                     )
                 }
+                item {
+                    SwitchButton(
+                        checked = state.historyCacheEnabled,
+                        onCheckedChange = actions::setHistoryCacheEnabled,
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                        transformation = SurfaceTransformation(transformation),
+                        icon = { Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        label = { Text(if (state.language == "en") "Conversation cache" else "对话缓存") }
+                    )
+                }
                 item { Preference(s.artifactsTitle, { actions.openArtifacts() }, icon = Icons.Rounded.Folder) }
                 item { Preference(s.sessionsTitle, { actions.openSessions() }, icon = Icons.Rounded.History) }
                 item { Preference(s.agentsTitle, { actions.openAgents() }, icon = Icons.Rounded.SmartToy) }
@@ -245,6 +256,10 @@ internal fun SettingsContent(state: UiState, actions: AppViewModel, modifier: Mo
                 item { Preference(s.growthPlan, actions::openGrowthPlan, icon = Icons.Rounded.School) }
 
             }
+            item { Preference(if (state.language == "zh") "HarmonyOS 适配" else "HarmonyOS adaptation",
+                actions::openHarmony, icon = Icons.Rounded.Memory,
+                value = if (state.harmony.enabled) { if (state.language == "zh") "已开启" else "On" }
+                    else { if (state.language == "zh") "未开启" else "Off" }) }
             item { Preference(if (state.language == "zh") "检测更新" else "Check for updates", onCheckUpdate, icon = Icons.Rounded.SystemUpdate) }
             // 留出间隔，文字在圆弧按钮内上下居中；未登录也可查看关于。
             item {

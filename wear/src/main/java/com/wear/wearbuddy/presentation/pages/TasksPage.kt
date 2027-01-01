@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.pages
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -30,7 +32,6 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +55,7 @@ import androidx.wear.compose.material3.AlertDialog
 import androidx.wear.compose.material3.AlertDialogDefaults
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.CircularProgressIndicator
+import com.wear.wearbuddy.presentation.AdaptiveCircularProgressIndicator as CircularProgressIndicator
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
@@ -80,7 +81,7 @@ import com.wear.wearbuddy.vm.UiState
 
 @Composable
 fun TasksPage(actions: AppViewModel, modifier: Modifier = Modifier) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val context = LocalContext.current
     val s = LocalStrings.current
     var selectedTaskId by rememberSaveable { mutableStateOf<String?>(null) }

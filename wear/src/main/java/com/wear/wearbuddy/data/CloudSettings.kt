@@ -11,6 +11,8 @@ import java.net.URLEncoder
  */
 class CloudSettings(context: Context, val profileId: String = AccountStore.activeId(context)) {
 
+    internal val historyCacheRoot = java.io.File(context.applicationContext.noBackupFilesDir, "conversation_history")
+
     private val prefs = context.applicationContext
         .getSharedPreferences(if (profileId == "legacy") "wearbuddy" else "wearbuddy_account_$profileId", Context.MODE_PRIVATE)
 
@@ -140,6 +142,7 @@ class CloudSettings(context: Context, val profileId: String = AccountStore.activ
     }
 
     fun signOut() {
+        runCatching { ConversationCache.accountDirectory(historyCacheRoot, profileId).deleteRecursively() }
         cookies.clear()
         prefs.edit().remove("session_tokens").commit()
         prefs.edit()

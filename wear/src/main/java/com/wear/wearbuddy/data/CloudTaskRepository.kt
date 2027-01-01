@@ -22,10 +22,25 @@ import java.util.concurrent.ConcurrentHashMap
  * 云端任务数据源：手表脱离手机，直接调用 WorkBuddy「云上模式」。
  * 对话内容通过 ACP 实时更新；REST 轮询用于同步列表和恢复连接后的状态。
  */
-class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository {
+class CloudTaskRepository internal constructor(
+    private val settings: CloudSettings,
+    private val cacheEnabled: () -> Boolean = { true },
+    private val harmony: () -> HarmonyOptions = { HarmonyOptions() }
+) : TaskRepository {
 
     private val client = WorkBuddyCloudClient(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = ConversationCache(settings.historyCacheRoot, settings.profileId, settings.baseUrl,
+        settings.accountHint, settings.selectedDeviceId)
+    private val revisions = ConcurrentHashMap<String, String>()
+    private val cached = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, CachedConversation>(8, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedConversation>?): Boolean = size > 8
+    })
+    private val cacheWrites = ConcurrentHashMap<String, Job>()
+    private val completeHistory = ConcurrentHashMap.newKeySet<String>()
+    private val historyLocks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    @Volatile private var closed = false
+    @Volatile private var visibleConversation: String? = null
     private val pollers = ConcurrentHashMap<String, Job>()
     private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -61,7 +76,12 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
     }
 
     init {
+        client.batchStreamUpdates = { harmony().let { it.enabled && it.batchStreamUpdates } }
         client.onStreamChanged = { id, snapshot ->
+            if (snapshot.status?.isTerminal() == true) completeHistory.add(id) else {
+                completeHistory.remove(id)
+                cached.computeIfPresent(id) { _, value -> value.copy(complete = false) }
+            }
             updateTask(id) { task ->
                 val status = TaskStates.resolve(null, snapshot.status, id in stoppedIds) ?: task.status
                 task.copy(
@@ -73,8 +93,13 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
                     result = mergeResult(task.result, snapshot.files)
                 )
             }
+            queueCache(id)
         }
-        scope.launch { refreshSessions() }
+        scope.launch {
+            val saved = if (cacheEnabled()) runCatching { cache.tasks() }.getOrDefault(emptyList()) else emptyList()
+            _tasks.update { current -> current + saved.filter { old -> current.none { it.id == old.id } } }
+            refreshSessions()
+        }
         scope.launch { healthLoop() }
     }
 
@@ -106,6 +131,8 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
         handledAsks.remove(id)
         setStopped(id, false)
         updateTask(id) { it.copy(status = TaskStatus.WORKING, error = null, ask = null) }
+        completeHistory.remove(id)
+        persistCache(id)
         startPolling(id)
         deliver(id) {
             val session = sessionOf(id)
@@ -141,8 +168,81 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
     override suspend fun downloadArtifact(artifact: Artifact, conversationId: String?): ByteArray =
         withContext(Dispatchers.IO) { client.downloadArtifact(artifact, conversationId) }
 
-    override suspend fun loadHistory(id: String): List<ChatMessage> =
-        withContext(Dispatchers.IO) { client.loadHistory(id, sessions[id]) }
+    override suspend fun cachedHistory(id: String): List<ChatMessage> = withContext(Dispatchers.IO) {
+        if (!cacheEnabled()) return@withContext emptyList()
+        val entry = cached[id] ?: runCatching { cache.read(id) }.getOrNull()?.also { cached[id] = it }
+        entry?.messages.orEmpty().also { messages ->
+            if (messages.isNotEmpty()) updateTask(id) { if (it.messages.isEmpty()) it.copy(messages = messages) else it }
+        }
+    }
+
+    override suspend fun loadHistory(id: String, forceRefresh: Boolean): List<ChatMessage> = withContext(Dispatchers.IO) {
+        val lock = historyLocks.getOrPut(id) { kotlinx.coroutines.sync.Mutex() }
+        lock.lock()
+        try {
+            val entry = if (cacheEnabled()) cached[id] ?: cache.read(id)?.also { cached[id] = it } else null
+            val taskStatus = _tasks.value.firstOrNull { it.id == id }?.status
+            if (!forceRefresh && client.hasLink(id) &&
+                (taskStatus?.isTerminal() != true || client.streamSnapshot(id)?.status?.isTerminal() == true)) {
+                return@withContext client.loadHistory(id, sessions[id])
+            }
+            var remote: WorkBuddyCloudClient.RemoteConversation? = null
+            val result = readConversationHistory(entry, forceRefresh, checkVersion = {
+                remote = client.getConversation(id)
+                remote?.revision?.let { revisions[id] = it }
+                ConversationVersion(remote?.status?.toTaskStatusOrNull(), remote?.revision)
+            }, downloadHistory = {
+                if (forceRefresh || taskStatus?.isTerminal() == true) client.releaseLink(id)
+                val replayed = !client.hasLink(id)
+                val messages = client.loadHistory(id, remote?.session ?: sessions[id])
+                updateTask(id) { it.copy(messages = messages,
+                    status = TaskStates.resolve(remote?.status?.toTaskStatusOrNull(), client.streamSnapshot(id)?.status) ?: it.status) }
+                if (replayed && _tasks.value.firstOrNull { it.id == id }?.status?.isTerminal() == true) completeHistory.add(id)
+                persistCache(id)
+                if (_tasks.value.firstOrNull { it.id == id }?.status?.isTerminal() == true) releaseUnusedLinks()
+                messages
+            })
+            if (result.fromCache) completeHistory.add(id)
+            result.messages
+        } finally { lock.unlock() }
+    }
+
+    override fun isHistoryComplete(id: String): Boolean = id in completeHistory
+
+    fun setVisibleConversation(id: String?) {
+        visibleConversation = id
+        scope.launch { releaseUnusedLinks() }
+    }
+
+    private fun releaseUnusedLinks() {
+        val options = harmony()
+        val retain = if (!foregroundFlow.value && options.backgroundPaused)
+            _tasks.value.filter { it.status == TaskStatus.BLOCKED }.mapTo(mutableSetOf()) { it.id } else
+            _tasks.value.filter { it.status == TaskStatus.WORKING || it.status == TaskStatus.BLOCKED ||
+                (it.id == visibleConversation && it.id !in completeHistory) ||
+                (it.status.isTerminal() && it.id !in completeHistory && client.hasLink(it.id)) }.mapTo(mutableSetOf()) { it.id }
+        client.releaseLinksExcept(retain)
+    }
+
+    private fun queueCache(id: String) {
+        if (closed || !cacheEnabled()) return
+        if (_tasks.value.firstOrNull { it.id == id }?.status?.isTerminal() == true) {
+            cacheWrites.remove(id)?.cancel()
+            scope.launch { persistCache(id); releaseUnusedLinks() }
+        } else if (cacheWrites[id]?.isActive != true) {
+            cacheWrites[id] = scope.launch { delay(2_000); persistCache(id) }
+        }
+    }
+
+    private fun persistCache(id: String) {
+        if (closed || !cacheEnabled()) return
+        val task = _tasks.value.firstOrNull { it.id == id } ?: return
+        if (task.messages.isEmpty() && id !in completeHistory) return
+        val value = CachedConversation(id, task.title, task.status, revisions[id], task.messages,
+            task.status.isTerminal() && id in completeHistory)
+        cached[id] = value
+        runCatching { cache.write(value) }
+    }
 
     override suspend fun listWorkspaceDir(id: String, path: String): List<SandboxEntry> =
         withContext(Dispatchers.IO) {
@@ -221,10 +321,15 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
         withContext(Dispatchers.IO) { client.claimCheckin() }
 
     private fun forget(id: String) {
+        _tasks.update { list -> list.filterNot { it.id == id } }
+        cacheWrites.remove(id)?.cancel()
+        cached.remove(id)
+        revisions.remove(id)
+        completeHistory.remove(id)
+        cache.forget(id)
         pollers.remove(id)?.cancel()
         sessions.remove(id)
         setStopped(id, false)
-        _tasks.update { list -> list.filterNot { it.id == id } }
     }
 
     override fun applyModelNow(id: String) {
@@ -251,6 +356,8 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
         val prompt = _tasks.value.firstOrNull { it.id == id }?.title.orEmpty()
         setStopped(id, false)
         updateTask(id) { it.copy(status = TaskStatus.WORKING, error = null) }
+        completeHistory.remove(id)
+        persistCache(id)
         startPolling(id)
         deliver(id) {
             val session = sessionOf(id)
@@ -271,12 +378,15 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
     }
 
     fun close() {
+        closed = true
+        cache.close()
         client.closeAllLinks()
         scope.cancel()
     }
 
     override fun setForeground(foreground: Boolean) {
         foregroundFlow.value = foreground
+        if (!foreground && harmony().enabled) scope.launch { releaseUnusedLinks() }
     }
 
     override suspend fun refreshSessions() = withContext(Dispatchers.IO) {
@@ -340,6 +450,7 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
     private suspend fun refreshList() {
         runCatching { client.listConversations() }
             .onSuccess { remote ->
+                remote.forEach { item -> item.revision?.let { revisions[item.id] = it } }
                 markHealthy()
                 if (remote.isNotEmpty()) {
                     _tasks.update { local -> merge(local, remote) }
@@ -388,13 +499,18 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
         pollers[id] = scope.launch {
             var backoff = INITIAL_POLL_INTERVAL
             while (isActive) {
-                if (settings.extremeSaver) {
+                if (settings.extremeSaver || harmony().backgroundPaused) {
                     foregroundFlow.first { it }
                     val wentBackground = withTimeoutOrNull(backoff) { foregroundFlow.first { !it } }
                     if (wentBackground != null) continue
                 } else {
-                    delay(backoff)
+                    delay(when {
+                        !foregroundFlow.value && harmony().backgroundThrottled -> 60_000L
+                        harmony().enabled && client.hasLink(id) -> 30_000L
+                        else -> backoff
+                    })
                 }
+                if (!foregroundFlow.value && (settings.extremeSaver || harmony().backgroundPaused)) continue
 
                 val remote = runCatching { client.getConversation(id) }.getOrNull()
                 if (remote == null) {
@@ -404,6 +520,7 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
                 val stream = client.streamSnapshot(id)?.takeIf { client.hasLink(id) }
                 val polledStatus = remote.status.toTaskStatusOrNull()
                 val remoteStatus = reconciledStatus(id, polledStatus, stream, remote.ask)
+                remote.revision?.let { revisions[id] = it }
                 if (remoteStatus == TaskStatus.WORKING) remote.session?.let { sessions[id] = it }
                 updateTask(id) { t ->
                     val status = remoteStatus?.takeUnless {
@@ -421,6 +538,7 @@ class CloudTaskRepository(private val settings: CloudSettings) : TaskRepository 
                     )
                 }
                 val now = _tasks.value.firstOrNull { it.id == id }?.status
+                if (now?.isTerminal() == true) queueCache(id)
                 if (now == null || now.isTerminal()) return@launch
                 backoff = (backoff * 2).coerceAtMost(maxPollInterval())
             }

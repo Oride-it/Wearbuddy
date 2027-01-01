@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.screens
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +59,7 @@ import androidx.wear.compose.foundation.edgeSwipeToDismiss
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.rememberSwipeToDismissBoxState
-import androidx.wear.compose.material3.CircularProgressIndicator
+import com.wear.wearbuddy.presentation.AdaptiveCircularProgressIndicator as CircularProgressIndicator
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
@@ -82,7 +83,7 @@ fun LoginScreen(
     actions: AppViewModel,
     modifier: Modifier = Modifier
 ) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val s = LocalStrings.current
     val form = state.login
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -94,7 +95,8 @@ fun LoginScreen(
             com.wear.wearbuddy.presentation.SecurityVerificationActivity::class.java)
             .putExtra("url", url).putExtra("profile", form.verificationProfile)) }
     }
-    val edgeOpacity by animateFloatAsState(if (state.toast == null) 1f else 0f, label = "Login action")
+    val edgeOpacity by animateFloatAsState(if (state.toast == null) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "Login action")
     val haptic = rememberClickHaptic()
     var editing by rememberSaveable { mutableStateOf<EditingField?>(null) }
 

@@ -6,6 +6,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.MotionScheme
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.wear.compose.foundation.LocalReduceMotion
 import com.wear.wearbuddy.data.CloudSettings
 
 /**
@@ -64,16 +68,28 @@ fun fontScaleOf(fontScale: String): Float = when (fontScale) {
 fun WearbuddyTheme(
     themeColor: String = CloudSettings.THEME_BLUE,
     fontScale: String = CloudSettings.FONT_STANDARD,
+    reduceMotion: Boolean = LocalReduceMotion.current,
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
     val scale = fontScaleOf(fontScale)
     CompositionLocalProvider(
-        LocalDensity provides Density(density.density, density.fontScale * scale)
+        LocalDensity provides Density(density.density, density.fontScale * scale),
+        LocalReduceMotion provides reduceMotion
     ) {
         MaterialTheme(
             colorScheme = colorSchemeOf(themeColor),
+            motionScheme = if (reduceMotion) ReducedMotionScheme else MotionScheme.expressive(),
             content = content
         )
     }
+}
+
+private object ReducedMotionScheme : MotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = snap()
 }

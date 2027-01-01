@@ -1,5 +1,9 @@
 package com.wear.wearbuddy.presentation.screens
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
+import com.wear.wearbuddy.presentation.AdaptiveCircularProgressIndicator as CircularProgressIndicator
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
@@ -19,7 +23,7 @@ import com.wear.wearbuddy.vm.AppViewModel
 
 @Composable
 fun ComputerPickerScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val list = rememberTransformingLazyColumnState()
     val transformation = rememberTransformationSpec()
     val zh = state.language == "zh"

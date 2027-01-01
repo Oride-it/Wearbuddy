@@ -49,6 +49,8 @@ internal class AcpEvents(private val sessionId: String, private val conversation
         messages.toList(), files.values.toList(), status, error, ask
     )
 
+    @Synchronized fun hasUrgentUpdate(): Boolean = status != TaskStatus.WORKING || ask != null
+
     @Synchronized fun beginTurn(text: String, attachments: List<Artifact> = emptyList()) {
         status = TaskStatus.WORKING
         error = null

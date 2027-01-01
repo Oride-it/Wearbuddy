@@ -13,6 +13,9 @@ import com.wear.wearbuddy.data.AskPick
 import com.wear.wearbuddy.data.AskQuestion
 import com.wear.wearbuddy.data.CheckinInfo
 import com.wear.wearbuddy.data.CloudSettings
+import com.wear.wearbuddy.data.HarmonyOptions
+import com.wear.wearbuddy.data.HarmonySettings
+import com.wear.wearbuddy.data.HistoryCacheSettings
 import com.wear.wearbuddy.data.CloudCommand
 import com.wear.wearbuddy.data.CloudDestination
 import com.wear.wearbuddy.data.CloudEntry
@@ -90,6 +93,7 @@ sealed interface Overlay {
     data object Accounts : Overlay
     data object About : Overlay
     data object Storage : Overlay
+    data object Harmony : Overlay
     data object Artifacts : Overlay
     data object Sessions : Overlay
     data object Agents : Overlay
@@ -155,6 +159,7 @@ data class UiState(
     val history: List<ChatMessage> = emptyList(),
     val historyLoading: Boolean = false,
     val historySyncFailed: Boolean = false,
+    val historyRefreshing: Boolean = false,
     val historyBusy: Boolean = false,
     val artifactPreviews: Map<String, ArtifactPreview> = emptyMap(),
     // 工作区目录浏览
@@ -175,6 +180,8 @@ data class UiState(
     val fontScale: String = CloudSettings.FONT_STANDARD,
     val ttsEnabled: Boolean = false,
     val hapticsEnabled: Boolean = true,
+    val historyCacheEnabled: Boolean = true,
+    val harmony: HarmonyOptions = HarmonyOptions(),
     // 登录表单
     val login: LoginForm = LoginForm()
 ) {
@@ -192,6 +199,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val accountStore = com.wear.wearbuddy.data.AccountStore(app)
     private var loginSettings: CloudSettings? = null
     private val projectStore = ProjectStore(app)
+    private val harmonySettings = HarmonySettings(app)
+    private val historyCacheSettings = HistoryCacheSettings(app)
 
     private fun accountState() =
         UiState(
@@ -208,15 +217,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             fontScale = settings.fontScale,
             ttsEnabled = settings.ttsEnabled,
             hapticsEnabled = settings.hapticsEnabled,
+            historyCacheEnabled = historyCacheSettings.enabled,
+            harmony = harmonySettings.read(),
             autoCheckin = settings.autoCheckin,
             projects = projectStore.load()
         )
     private val _ui = MutableStateFlow(accountState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
-    private var repo: TaskRepository = buildRepo()
-
     private var foregroundNow = true
+    private var foregroundRequested = true
+    private var repo: TaskRepository = buildRepo()
     private var prevStatus: Map<String, TaskStatus> = emptyMap()
     private var toastJob: Job? = null
     private var countdownJob: Job? = null
@@ -245,7 +256,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun buildRepo(): TaskRepository =
-        if (settings.isLoggedIn) CloudTaskRepository(settings) else OfflineTaskRepository()
+        if (settings.isLoggedIn) CloudTaskRepository(settings, cacheEnabled = { _ui.value.historyCacheEnabled }) { _ui.value.harmony }
+            .also { it.setForeground(foregroundNow) }
+        else OfflineTaskRepository()
 
     private fun bindRepo() {
         profileJob?.cancel()
@@ -423,11 +436,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openTask(id: String) {
+        (repo as? CloudTaskRepository)?.setVisibleConversation(id)
         _ui.update {
             it.copy(
                 overlay = Overlay.TaskDetail(id),
                 history = it.tasks.firstOrNull { task -> task.id == id }?.messages.orEmpty(),
                 historyLoading = true,
+                historyRefreshing = false,
                 historySyncFailed = false,
                 historyBusy = false,
                 replyDraft = "",
@@ -680,14 +695,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 详情页复用实时连接，定期检查并恢复已断开的连接。 */
-    private fun startHistoryWatcher(id: String) {
+    private fun startHistoryWatcher(id: String, forceRefresh: Boolean = false) {
         historyJob?.cancel()
         historyJob = viewModelScope.launch {
+            val source = repo
+            val saved = source.cachedHistory(id)
+            if (source !== repo || _ui.value.activeTaskId != id) return@launch
+            if (saved.isNotEmpty()) _ui.update { it.copy(history = it.activeTask?.messages?.takeIf(List<ChatMessage>::isNotEmpty) ?: saved,
+                historyLoading = false) }
+            var force = forceRefresh
             var retryDelay = HISTORY_REFRESH_INTERVAL
             while (isActive && _ui.value.activeTaskId == id) {
                 if (foregroundNow) {
-                    val synced = refreshHistoryOnce(id)
+                    val synced = refreshHistoryOnce(id, force)
+                    force = false
                     if (!synced && settings.selectedDeviceId.isNotBlank()) break
+                    if (synced && source.isHistoryComplete(id) &&
+                        _ui.value.activeTask?.status !in setOf(TaskStatus.WORKING, TaskStatus.BLOCKED)) break
                     retryDelay = if (synced) HISTORY_REFRESH_INTERVAL else (retryDelay * 2).coerceAtMost(30_000L)
                 }
                 delay(retryDelay)
@@ -696,13 +720,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun retryHistory() {
-        _ui.value.activeTaskId?.let { startHistoryWatcher(it) }
+        _ui.value.activeTaskId?.let { startHistoryWatcher(it, forceRefresh = true) }
     }
 
-    private suspend fun refreshHistoryOnce(id: String): Boolean {
+    private suspend fun refreshHistoryOnce(id: String, forceRefresh: Boolean = false): Boolean {
         if (!settings.isLoggedIn) return false
         val source = repo
-        val result = withContext(Dispatchers.IO) { runCatching { source.loadHistory(id) } }
+        _ui.update { it.copy(historyRefreshing = true) }
+        val result = withContext(Dispatchers.IO) {
+            try { Result.success(source.loadHistory(id, forceRefresh)) }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) { Result.failure(failure) }
+        }
         _ui.update {
             if (source !== repo || it.activeTaskId != id) return@update it
             val current = it.activeTask
@@ -710,6 +739,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 history = current?.messages?.takeIf { rows -> rows.isNotEmpty() }
                     ?: result.getOrNull()?.takeIf { rows -> rows.isNotEmpty() } ?: it.history,
                 historyLoading = false,
+                historyRefreshing = false,
                 historySyncFailed = result.isFailure,
                 historyBusy = it.historyBusy && current?.status == TaskStatus.WORKING
             )
@@ -990,6 +1020,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout() {
         if (!_ui.value.loggedIn) return
+        (repo as? CloudTaskRepository)?.close()
         changeAccount(accountStore.signOutCurrent(settings))
     }
 
@@ -1012,7 +1043,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { prev -> UiState(onboardingCompleted = prev.onboardingCompleted,
                 themeColor = settings.themeColor, language = settings.language,
                 fontScale = settings.fontScale, ttsEnabled = settings.ttsEnabled,
-                hapticsEnabled = settings.hapticsEnabled, projects = projectStore.load()) }
+                hapticsEnabled = settings.hapticsEnabled, historyCacheEnabled = historyCacheSettings.enabled,
+                harmony = harmonySettings.read(), projects = projectStore.load()) }
             candidate.themeColor = _ui.value.themeColor
             candidate.language = _ui.value.language
             candidate.fontScale = _ui.value.fontScale
@@ -1073,6 +1105,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(hapticsEnabled = enabled) }
     }
 
+    fun setHistoryCacheEnabled(enabled: Boolean) {
+        historyCacheSettings.enabled = enabled
+        _ui.update { it.copy(historyCacheEnabled = enabled) }
+    }
+
+    fun setHarmonyOptions(options: HarmonyOptions) {
+        harmonySettings.write(options)
+        _ui.update { it.copy(harmony = options) }
+        setForeground(foregroundRequested)
+    }
+
     fun setAutoCheckin(enabled: Boolean) {
         if (!_ui.value.loggedIn) return
         settings.autoCheckin = enabled
@@ -1091,6 +1134,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openAbout() = _ui.update { it.copy(overlay = Overlay.About) }
 
     fun openStorage() = _ui.update { it.copy(overlay = Overlay.Storage) }
+    fun openHarmony() = _ui.update { it.copy(overlay = Overlay.Harmony) }
 
     fun openArtifacts() {
         _ui.update { it.copy(overlay = Overlay.Artifacts) }
@@ -1295,6 +1339,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeOverlay() {
+        (repo as? CloudTaskRepository)?.setVisibleConversation(null)
         if (_ui.value.overlay == Overlay.Login && (_ui.value.login.sending || _ui.value.login.submitting)) return
         loginSettings = null
         historyJob?.cancel()
@@ -1326,9 +1371,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearToast() = _ui.update { it.copy(toast = null) }
 
     fun setForeground(foreground: Boolean) {
-        foregroundNow = foreground
-        repo.setForeground(foreground)
-        if (foreground) {
+        foregroundRequested = foreground
+        val interactive = getApplication<Application>().getSystemService(android.os.PowerManager::class.java).isInteractive
+        foregroundNow = foreground && (!_ui.value.harmony.enabled || interactive)
+        repo.setForeground(foregroundNow)
+        if (foregroundNow) {
             viewModelScope.launch { repo.refreshSessions() }
             autoCheckinIfEnabled()
         }

@@ -1,5 +1,7 @@
 package com.wear.wearbuddy.presentation.screens
 
+import com.wear.wearbuddy.presentation.collectAsScreenState
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -13,7 +15,7 @@ import com.wear.wearbuddy.vm.AppViewModel
 
 @Composable
 fun AccountsScreen(actions: AppViewModel, modifier: Modifier = Modifier) {
-    val state by actions.ui.collectAsState()
+    val state by actions.ui.collectAsScreenState()
     val listState = rememberTransformingLazyColumnState()
     val accounts = actions.savedAccounts()
     val zh = state.language == "zh"

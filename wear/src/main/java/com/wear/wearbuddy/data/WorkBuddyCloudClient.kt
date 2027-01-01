@@ -66,7 +66,8 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
         val session: Session? = null,
         val model: String? = null,
         val artifacts: List<Artifact> = emptyList(),
-        val ask: AskQuestion? = null
+        val ask: AskQuestion? = null,
+        val revision: String? = null
     )
 
     // ---------- 登录态 ----------
@@ -368,6 +369,7 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
     fun loadHistory(id: String, session: Session? = null): List<ChatMessage> = linkOf(id, session).snapshot().messages
 
     internal var onStreamChanged: ((String, AcpSnapshot) -> Unit)? = null
+    internal var batchStreamUpdates: () -> Boolean = { false }
 
     internal fun streamSnapshot(id: String): AcpSnapshot? = links[id]?.takeIf { it.alive }?.snapshot()
 
@@ -972,7 +974,18 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
             publish()
         }
 
-        internal fun publish() {
+        private val publicationPending = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        internal fun publish(batch: Boolean = false) {
+            if (batch && batchStreamUpdates() && !events.hasUrgentUpdate()) {
+                if (publicationPending.compareAndSet(false, true)) {
+                    runCatching { publicationExecutor.schedule({
+                        publicationPending.set(false)
+                        publish()
+                    }, 100, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                }
+                return
+            }
             if (!replaying && alive && links[session.conversationId] === this) {
                 onStreamChanged?.invoke(session.conversationId, events.snapshot())
             }
@@ -990,7 +1003,7 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
                 request.done.countDown()
             } else if (root.has("id")) {
                 acceptServerRequest(root)
-            } else if (events.accept(root, replaying)) publish()
+            } else if (events.accept(root, replaying)) publish(batch = true)
             lastUsedAt = System.currentTimeMillis()
         }
 
@@ -1020,12 +1033,13 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
         }
 
         internal fun replyToServer(id: Any, field: String, payload: JSONObject) {
-            if (!alive) throw IOException("ACP 连接已关闭")
-            postPayload(
-                url, bearer, connectionId, sessionToken,
-                JSONObject().put("jsonrpc", "2.0").put("id", id).put(field, payload),
-                READ_TIMEOUT, "server response", ::receive
-            )
+            withActiveOperation {
+                postPayload(
+                    url, bearer, connectionId, sessionToken,
+                    JSONObject().put("jsonrpc", "2.0").put("id", id).put(field, payload),
+                    READ_TIMEOUT, "server response", ::receive
+                )
+            }
         }
 
         internal fun recordAskAnswer(question: AskQuestion, answer: String, messageIndex: Int) {
@@ -1048,32 +1062,48 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
             private set
 
         val alive: Boolean get() = !closed
+        private var activeOperations = 0
+
+        private inline fun withActiveOperation(block: () -> Unit) {
+            synchronized(this) {
+                if (!alive) throw IOException("ACP 连接已关闭")
+                activeOperations++
+            }
+            try { block() } finally { synchronized(this) { activeOperations-- } }
+        }
+
+        @Synchronized internal fun closeIfIdle(): Boolean {
+            if (activeOperations != 0 || pending.isNotEmpty()) return false
+            close()
+            return true
+        }
 
         fun rpc(method: String, params: JSONObject, timeoutMs: Int = READ_TIMEOUT) {
-            if (!alive) throw IOException("ACP 连接已关闭")
-            if (method == ACP_CANCEL) {
-                postRpc(url, bearer, connectionId, sessionToken, method, params, timeoutMs, null, ::receive)
-                return
-            }
-            val id = requestSeq.incrementAndGet()
-            val request = PendingRpc(method)
-            pending[id] = request
-            try {
-                postRpc(url, bearer, connectionId, sessionToken, method, params, timeoutMs, id, ::receive)
-                if (!request.done.await(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                    throw java.net.SocketTimeoutException("ACP $method 等待响应超时")
+            withActiveOperation {
+                if (method == ACP_CANCEL) {
+                    postRpc(url, bearer, connectionId, sessionToken, method, params, timeoutMs, null, ::receive)
+                    return
                 }
-                request.response?.optJSONObject("error")?.let {
-                    throw IllegalStateException(it.optString("message").ifBlank { "ACP $method 失败" })
+                val id = requestSeq.incrementAndGet()
+                val request = PendingRpc(method)
+                pending[id] = request
+                try {
+                    postRpc(url, bearer, connectionId, sessionToken, method, params, timeoutMs, id, ::receive)
+                    if (!request.done.await(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                        throw java.net.SocketTimeoutException("ACP $method 等待响应超时")
+                    }
+                    request.response?.optJSONObject("error")?.let {
+                        throw IllegalStateException(it.optString("message").ifBlank { "ACP $method 失败" })
+                    }
+                    if (request.response == null) throw IOException("ACP 连接已断开")
+                    lastUsedAt = System.currentTimeMillis()
+                } catch (failure: IOException) {
+                    // The server may have accepted the prompt. Only drop this exact transport.
+                    close()
+                    throw failure
+                } finally {
+                    pending.remove(id)
                 }
-                if (request.response == null) throw IOException("ACP 连接已断开")
-                lastUsedAt = System.currentTimeMillis()
-            } catch (failure: IOException) {
-                // The server may have accepted the prompt. Only drop this exact transport.
-                close()
-                throw failure
-            } finally {
-                pending.remove(id)
             }
         }
 
@@ -1091,6 +1121,7 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
 
     private val links = java.util.concurrent.ConcurrentHashMap<String, AcpLink>()
     private val serverReplyExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val publicationExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
     @Volatile private var linksClosed = false
 
     @Synchronized private fun linkOf(id: String, initial: Session? = null): AcpLink {
@@ -1122,6 +1153,19 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
         links.values.forEach { it.close() }
         links.clear()
         serverReplyExecutor.shutdown()
+        publicationExecutor.shutdownNow()
+    }
+
+    /** Release idle transports without cancelling an in-flight user command. */
+    internal fun releaseLinksExcept(retain: Set<String>) {
+        links.forEach { (id, link) ->
+            if (id !in retain && link.closeIfIdle()) links.remove(id, link)
+        }
+    }
+
+    internal fun releaseLink(id: String) {
+        val link = links[id] ?: return
+        if (link.closeIfIdle()) links.remove(id, link)
     }
 
     fun trimLinks(maxIdleMs: Long) {
@@ -1270,7 +1314,9 @@ class WorkBuddyCloudClient(private val settings: CloudSettings) {
             ).firstOrNull { it.isNotBlank() },
             session = parseSession(id, session),
             artifacts = artifactsOf(raw),
-            ask = askOf(o, status)
+            ask = askOf(o, status),
+            revision = sequenceOf("updatedAt", "updated_at", "updateTime").map { o.optString(it) }
+                .firstOrNull { it.isNotBlank() && it != "null" }
         )
     }
 

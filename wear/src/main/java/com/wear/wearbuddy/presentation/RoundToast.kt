@@ -40,11 +40,12 @@ internal val LocalRoundToast = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /** Keep the screen interactive. Only record the backdrop while the glass is visible. */
 @Composable
-internal fun RoundToastHost(message: String?, content: @Composable () -> Unit) {
+internal fun RoundToastHost(message: String?, blurEnabled: Boolean = true, content: @Composable () -> Unit) {
     var last by remember { mutableStateOf<String?>(null) }
     val progress by animateFloatAsState(
         targetValue = if (message == null) 0f else 1f,
-        animationSpec = tween(if (message == null) 240 else 480),
+        animationSpec = if (androidx.wear.compose.foundation.LocalReduceMotion.current) androidx.compose.animation.core.snap()
+            else tween(if (message == null) 240 else 480),
         label = "Round toast",
         finishedListener = { if (it == 0f) last = null }
     )
@@ -54,7 +55,7 @@ internal fun RoundToastHost(message: String?, content: @Composable () -> Unit) {
     val label = message ?: last
     val scene = rememberGraphicsLayer()
     val blur = rememberGraphicsLayer()
-    val useBlur = label != null && Build.VERSION.SDK_INT >= 31
+    val useBlur = blurEnabled && label != null && Build.VERSION.SDK_INT >= 31
     Box(Modifier.fillMaxSize()) {
         Box(if (!useBlur) Modifier.fillMaxSize() else Modifier.fillMaxSize().drawWithContent {
             scene.record { this@drawWithContent.drawContent() }
